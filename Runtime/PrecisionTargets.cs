@@ -132,19 +132,8 @@ public partial class FEasyUIMask
             }
 
             excluded.Clear();
-            if (entry.exclusions != null)
-            {
-                for (int i = 0; i < entry.exclusions.Count; i++)
-                {
-                    RectTransform node = entry.exclusions[i];
-                    if (node == null || node == root || !node.IsChildOf(root))
-                    {
-                        failure = label + " — exclusion " + (i + 1) + " must reference a child of this source.";
-                        return false;
-                    }
-                    excluded.Add(node);
-                }
-            }
+            failure = ValidateExclusions(entry, index, excluded);
+            if (failure != null) return false;
 
             traversal.Clear();
             traversal.Push(root);
@@ -173,6 +162,20 @@ public partial class FEasyUIMask
                     traversal.Push(current.GetChild(i));
             }
             return true;
+        }
+
+        private static string ValidateExclusions(MaskSource entry, int index, HashSet<Transform> destination)
+        {
+            if (!entry.includeChildren || entry.exclusions == null) return null;
+            for (int i = 0; i < entry.exclusions.Count; i++)
+            {
+                RectTransform node = entry.exclusions[i];
+                if (node == null || node == entry.target || !node.IsChildOf(entry.target))
+                    return (index + 1) + ". " + entry.target.name + " — exclusion " + (i + 1)
+                        + " must reference a child of this source.";
+                destination?.Add(node);
+            }
+            return null;
         }
 
         private static bool IsPluginObject(Transform node)
@@ -255,17 +258,31 @@ public partial class FEasyUIMask
         {
             if (owner.useTargetList != listMode) return "Source mode changed during preparation.";
             if (!listMode)
-                return observed != null && owner.targetUI == observed.rectTransform ? null : "Target UI changed during preparation.";
-            if (owner.targets == null || owner.targets.Count != submittedRoots.Count)
+            {
+                if (observed == null || owner.targetUI != observed.rectTransform)
+                    return "Target UI changed during preparation.";
+            }
+            else if (owner.targets == null || owner.targets.Count != submittedRoots.Count)
                 return "Target list changed during preparation.";
             for (int i = 0; i < submittedRoots.Count; i++)
             {
                 MaskSource entry = owner.targets[i];
                 if (entry == null || entry.target == null || entry.target != submittedRoots[i])
                     return "Source " + (i + 1) + " changed or was removed during preparation.";
+                string failure = ValidateExclusions(entry, i, null);
+                if (failure != null) return failure;
             }
-            for (int i = 0; i < sources.Count; i++)
-                if (sources[i].Image == null) return "A collected Image disappeared during preparation.";
+            // The draw can finish after a Sprite, graphic or clip dependency was
+            // removed. Check just the submitted bindings, without recollecting
+            // subtrees or mistaking an animation's next layout for a new request.
+            for (int i = 0; i < sources.Count + stencils.Count; i++)
+            {
+                bool stencil = i >= sources.Count;
+                Image image = stencil ? stencils[i - sources.Count] : sources[i].Image;
+                if (image == null) return "A collected Image disappeared during preparation.";
+                if (!ValidateImage(image, host.Display, out _, out string failure, false, stencil))
+                    return image.name + " — " + failure;
+            }
             return null;
         }
 

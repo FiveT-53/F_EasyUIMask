@@ -756,22 +756,22 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 // remain queued. A field assignment with real-time off is not a request.
                 return;
             }
-            string bindingFailure = BindingFailure();
-            if (bindingFailure != null)
-            {
-                slot.Dispose();
-                if (owner.realTimeUpdate && !owner.useTargetList && !owner.applyTargetClipping)
-                {
-                    Revoke();
-                    owner.RequestRefresh(true);
-                }
-                else Fail(bindingFailure + " Check the target references and refresh the mask.");
-                return;
-            }
-            if (request.hasError || slot.Texture == null || !slot.Texture.IsCreated())
-            { slot.Dispose(); Fail("Asynchronous readback failed or its texture was lost. Refresh after graphics recovery.", true); return; }
             try
             {
+                string bindingFailure = BindingFailure();
+                if (bindingFailure != null)
+                {
+                    slot.Dispose();
+                    if (owner.realTimeUpdate && !owner.useTargetList && !owner.applyTargetClipping)
+                    {
+                        Revoke();
+                        owner.RequestRefresh(true);
+                    }
+                    else Fail(bindingFailure + " Check the target references and refresh the mask.");
+                    return;
+                }
+                if (request.hasError || slot.Texture == null || !slot.Texture.IsCreated())
+                { slot.Dispose(); Fail("Asynchronous readback failed or its texture was lost. Refresh after graphics recovery.", true); return; }
                 var data = request.GetData<byte>();
                 if (data.Length != slot.Texture.width * slot.Texture.height * 4)
                     throw new InvalidOperationException("Unexpected RGBA32 readback length.");
