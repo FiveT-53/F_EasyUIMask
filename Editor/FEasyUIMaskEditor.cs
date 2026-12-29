@@ -36,8 +36,11 @@ public class FEasyUIMaskEditor : Editor
                 EditorGUILayout.HelpBox("Choose a standard Image, or use a target list for a container.", MessageType.Warning);
         }
         EditorGUILayout.PropertyField(serializedObject.FindProperty("invertMask"), new GUIContent("Invert Mask", "Cut holes in the overlay."));
+        bool shapeChanged = serializedObject.hasModifiedProperties;
         EditorGUILayout.PropertyField(serializedObject.FindProperty("m_Color"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("m_RaycastTarget"));
+        bool appearanceOnly = !shapeChanged && serializedObject.hasModifiedProperties;
+        EditorGUI.BeginChangeCheck();
         EditorGUILayout.PropertyField(useList, new GUIContent("Use Target List", "Use the list alone. Target UI is kept for switching back."));
         if (useList.boolValue)
         {
@@ -51,7 +54,11 @@ public class FEasyUIMaskEditor : Editor
             if (clipping.boolValue)
                 EditorGUILayout.HelpBox("Refresh after the target or its Mask / RectMask2D ancestors change.", MessageType.Info);
             else
+            {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
+                if (!serializedObject.FindProperty("realTimeUpdate").boolValue)
+                    EditorGUILayout.HelpBox("After the target moves or changes, use Refresh Preview or call RefreshMask() in play mode.", MessageType.Info);
+            }
         }
 
         showEdges = EditorGUILayout.Foldout(showEdges, "Edges (screen pixels)", true);
@@ -90,16 +97,38 @@ public class FEasyUIMaskEditor : Editor
             EditorGUILayout.PropertyField(serializedObject.FindProperty("coverageTemplate"));
             if (GUILayout.Button("Restore Package Resources")) AssignPackageResources(serializedObject);
         }
-        if (serializedObject.ApplyModifiedProperties()) FEasyUIMaskPreviewQueue.Request(mask);
+        bool otherChange = EditorGUI.EndChangeCheck();
+        ApplyProperties(mask, serializedObject, appearanceOnly && !otherChange);
         if (GUILayout.Button("Refresh Preview")) FEasyUIMaskPreviewQueue.Request(mask);
         if (!mask.isActiveAndEnabled)
             EditorGUILayout.HelpBox("Preview is paused while this object or component is disabled.", MessageType.Info);
         else if (!string.IsNullOrEmpty(mask.FailureReason))
             EditorGUILayout.HelpBox(mask.FailureReason, MessageType.Warning);
+        else if (mask.IsReady && mask.CommittedRevision != mask.RequestedRevision)
+            EditorGUILayout.LabelField("State", "Using #" + mask.CommittedRevision + ", waiting for #" + mask.RequestedRevision);
         else
             EditorGUILayout.LabelField("State", mask.IsPreparing
                 ? (mask.IsReady ? "Preparing; previous snapshot retained" : "Preparing first snapshot")
                 : (mask.IsReady ? "Ready" : "Waiting for preview"));
+    }
+
+    private static void ApplyProperties(FEasyUIMask mask, SerializedObject serialized, bool appearanceOnly)
+    {
+        // Preserve any earlier validation request. A tint or raycast change alone
+        // dirties the Graphic without resampling a target that may have moved.
+        bool pending = appearanceOnly && mask.ConsumeEditorRefreshRequest();
+        if (serialized.ApplyModifiedProperties())
+        {
+            if (appearanceOnly && !pending)
+            {
+                mask.ConsumeEditorRefreshRequest();
+                mask.SetAllDirty();
+                EditorApplication.QueuePlayerLoopUpdate();
+                SceneView.RepaintAll();
+            }
+            else pending = true;
+        }
+        if (pending) FEasyUIMaskPreviewQueue.Request(mask);
     }
 
     private void DrawSources(SerializedProperty single)
@@ -237,6 +266,8 @@ internal static class FEasyUIMaskPreviewQueue
     private static void Update()
     {
         if (EditorApplication.isCompiling || (!EditorApplication.isPlaying && EditorApplication.isPlayingOrWillChangePlaymode)) return;
+        // Selection.selectionChanged may be delayed while a view or stage is switching.
+        if (selectedObject != Selection.activeGameObject) SelectionChanged();
         Editors.RemoveWhere(editor => editor == null);
         EnsurePreview(selectedMask);
         Work.Clear();
@@ -303,7 +334,13 @@ internal static class FEasyUIMaskPreviewQueue
         }
         finally { clearing = false; }
     }
-    private static void SelectionChanged() { ClearPreviews(); CacheSelection(); EnsurePreview(selectedMask); }
+    private static void SelectionChanged()
+    {
+        FEasyUIMask previous = selectedMask;
+        CacheSelection();
+        if (previous != selectedMask) ClearPreviews();
+        EnsurePreview(selectedMask);
+    }
     private static void PlayModeChanged(PlayModeStateChange state)
     {
         ClearPreviews();

@@ -148,6 +148,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 
 #if UNITY_EDITOR
     private int _editorRefreshRequested;
+    private bool _editorRebuildRequested;
     protected override void OnValidate()
     {
         // No Canvas, hierarchy or GPU operations on the validation thread.
@@ -169,6 +170,15 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         if (Application.IsPlaying(gameObject)) return;
         if (_state != null) _state.PumpEditorReadback();
         Tick();
+        // Repaints do not guarantee another UGUI pre-render pass in Edit Mode,
+        // especially with the Game tab hidden. Flush once per completed preview
+        // outside the readback callback so Canvas also updates its batches.
+        if (_editorRebuildRequested && IsReady && !CanvasUpdateRegistry.IsRebuildingLayout()
+            && !CanvasUpdateRegistry.IsRebuildingGraphics())
+        {
+            _editorRebuildRequested = false;
+            Canvas.ForceUpdateCanvases();
+        }
     }
     public void ReleaseEditorPreview()
     { if (!Application.IsPlaying(gameObject)) ReleaseState(); }
@@ -762,6 +772,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #if UNITY_EDITOR
                 if (!Application.IsPlaying(owner.gameObject))
                 {
+                    owner._editorRebuildRequested = true;
                     UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
                     UnityEditor.SceneView.RepaintAll();
                 }
