@@ -8,9 +8,11 @@ namespace F_EasyUIMask
 {
 [AddComponentMenu("UI/F_Easy UI Mask")]
 [RequireComponent(typeof(CanvasRenderer))]
-public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
+public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 {
     public RectTransform targetUI;
+    public bool useTargetList;
+    public List<MaskSource> targets = new List<MaskSource>();
     public bool realTimeUpdate;
     public bool invertMask;
     [Range(0.001f, 1)] public float alphaThreshold = 0.5f;
@@ -24,7 +26,11 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
     private UnityEngine.Object _lastFailureContext;
     public string FailureReason { get { return _lastFailure; } }
     public bool IsReady { get { return _state != null && _state.IsReady; } }
-    public bool IsPreparing { get { return _state != null && _state.IsPreparing; } }
+    public bool IsPreparing { get { return (_pendingRefresh && isActiveAndEnabled) || (_state != null && _state.IsPreparing); } }
+    /// <summary>Identifies explicit requests. Automatic updates retain the latest requested number.</summary>
+    public uint RequestedRevision { get; private set; }
+    public uint CommittedRevision { get { return IsReady ? _state.CommittedRevision : 0; } }
+    public IReadOnlyList<string> SourceReport { get { return _state == null ? Array.Empty<string>() : _state.Report; } }
     public Vector2 EffectiveTexelSize { get { return _state == null ? Vector2.zero : _state.EffectiveTexelSize; } }
 
     public override Material material
@@ -86,6 +92,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
     {
         if (!Application.IsPlaying(gameObject)) return;
         if (!gameObject.activeSelf) gameObject.SetActive(true);
+        unchecked { RequestedRevision++; }
         RequestRefresh(true);
     }
     public void Close() { ReleaseState(); gameObject.SetActive(false); }
@@ -98,7 +105,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         if (_state != null && _state.IsDisposed) ReleaseState();
         if (_state == null) { _state = new PrecisionState(this); RequestRefresh(true); }
         _state.CheckHost();
-        if (!_pendingRefresh && !_state.NeedsMeshRetry && !(realTimeUpdate && _state.HasChanges())) return;
+        if (!_pendingRefresh && !_state.NeedsMeshRetry && !(realTimeUpdate && !useTargetList && _state.HasChanges())) return;
         bool force = _pendingResample;
         _pendingRefresh = _pendingResample = false;
         _state.Refresh(force);
@@ -150,6 +157,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             // Apply Graphic/MaskableGraphic editor invalidation on the main thread.
             base.OnValidate();
+            unchecked { RequestedRevision++; }
             RequestRefresh(true);
         }
         if (Application.IsPlaying(gameObject)) return;
@@ -395,7 +403,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 
 
     // Owns only generated resources. The in-flight slot survives disposal until its callback.
-    private sealed class PrecisionState : IDisposable
+    private sealed partial class PrecisionState : IDisposable
     {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private static readonly UnityEngine.Profiling.CustomSampler extractionSampler =
@@ -411,6 +419,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             internal Rect Region, Outer;
             internal Matrix4x4 ScreenFromLocal;
             internal bool Invert;
+            internal uint Revision;
             internal int Version, Frame;
             internal float StartTime;
             internal void Dispose()
@@ -454,7 +463,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         private bool hasInput, hasHost;
         private InputState input;
         private HostState host;
-        private Image pendingIdentity;
+        internal uint CommittedRevision { get { return active.Revision; } }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private int extractionCount, committedVersion, latencyFrames;
         private float latencyMilliseconds;
@@ -480,7 +489,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 
         private void ObserveTarget()
         {
-            Image next = owner.targetUI == null ? null : owner.targetUI.GetComponent<Image>();
+            Image next = owner.useTargetList || owner.targetUI == null ? null : owner.targetUI.GetComponent<Image>();
             if (ReferenceEquals(next, observed)) return;
             if (active != null || pending != null) Revoke();
             if (observed != null)
@@ -521,99 +530,50 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             if (disposed || refreshing) { owner.RequestRefresh(force); return; }
             refreshing = true;
+            Snapshot building = null;
             try
             {
                 ObserveTarget();
                 CheckHost();
                 retryRequested = false;
                 string failure;
-                Camera sourceCamera, maskCamera;
+                Camera maskCamera;
+                int display;
+                if (!Validate(out maskCamera, out display, out failure) || !CollectSources(display, out failure))
+                { Fail(failure); return; }
                 if (pending != null)
                 {
-                    if (!Validate(out sourceCamera, out maskCamera, out failure)) { Fail(failure); return; }
                     owner.RequestRefresh(force);
                     return;
                 }
-                bool retryingMesh = NeedsMeshRetry;
-                if (!retryingMesh) meshRetries = 0;
+                bool retry = NeedsMeshRetry;
+                if (!retry) meshRetries = 0;
                 NeedsMeshRetry = false;
                 if (CanvasUpdateRegistry.IsRebuildingLayout() || CanvasUpdateRegistry.IsRebuildingGraphics())
                 { DeferMesh("Canvas is still rebuilding the target Image."); return; }
 
-                InputState beforeBuild = InputState.Capture(owner, observed);
-                // Some shape inputs can change without dirtying the Image. Use its
-                // regular UGUI rebuild in those cases and after an interrupted pass.
-                bool queueGeometry = observed != null && observed.isActiveAndEnabled
-                    && (!hasInput || retryingMesh || beforeBuild.NeedsGeometryRebuild(input));
-                if (queueGeometry)
-                {
-                    observed.SetVerticesDirty();
-                    beforeBuild = InputState.Capture(owner, observed);
-                }
-                bool geometryMayBeStale = verticesDirty || queueGeometry;
-                verticesDirty = false;
-                Canvas.ForceUpdateCanvases();
-                if (disposed || !owner.isActiveAndEnabled) return;
-                ObserveTarget();
-                CheckHost();
-                if (!Validate(out sourceCamera, out maskCamera, out failure)) { Fail(failure); return; }
+                uint revision = owner.RequestedRevision;
+                if (!RebuildSources(retry)) return;
+                // Layout and user callbacks can replace the list or dirty the mesh
+                // even after UGUI has rebuilt it. Never mix those two revisions.
+                if (!Validate(out maskCamera, out display, out failure) || !CollectSources(display, out failure))
+                { Fail(failure); return; }
                 input = InputState.Capture(owner, observed); hasInput = true;
-                bool empty = !observed.isActiveAndEnabled;
-                // Layout and render callbacks may dirty the Image even after its graphic
-                // rebuild. Let another Canvas pass consume those changes before sampling.
-                if (!empty && (verticesDirty || !beforeBuild.Equals(input)
-                    || (geometryMayBeStale && observed.canvasRenderer.cull)))
-                { DeferMesh("Target Image mesh has not finished rebuilding."); return; }
-                // GetMesh returns the renderer's mesh in 2022.3. Borrow it read-only; never clear or destroy it.
-                Mesh sourceMesh = empty ? null : observed.canvasRenderer.GetMesh();
-                positions.Clear(); uvs.Clear(); indices.Clear();
-                if (sourceMesh != null)
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    using (copyMeshMarker.Auto())
-#endif
-                    {
-                        sourceMesh.GetVertices(positions);
-                        sourceMesh.GetUVs(0, uvs);
-                        if (sourceMesh.subMeshCount > 0) sourceMesh.GetTriangles(indices, 0);
-                    }
-                if (!empty && (positions.Count == 0 || indices.Count == 0))
-                {
-                    if (sourceMesh != null && IsExpectedEmptyMesh(observed))
-                        empty = true;
-                    else { DeferMesh("Target Image mesh is missing or has no triangles."); return; }
-                }
-                if (positions.Count != uvs.Count) { Fail("mesh UV0 is missing."); return; }
-                Matrix4x4 sourceProjection = ScreenMatrix(observed.rectTransform, sourceCamera);
+                if (revision != owner.RequestedRevision) { owner.RequestRefresh(true); return; }
+                if (!MeshesReady()) return;
+
                 Matrix4x4 maskProjection = ScreenMatrix(owner.rectTransform, maskCamera);
                 Rect outer = owner.rectTransform.rect;
                 Rect outerScreen;
                 if (!ProjectRect(owner.rectTransform, maskCamera, maskProjection, out outerScreen))
-                { Fail("mask crosses the camera clip range or is degenerate."); return; }
-                Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
-                projected.Clear();
-                for (int i = 0; i < positions.Count; i++)
-                {
-                    Vector3 world = observed.transform.TransformPoint(positions[i]);
-                    Vector3 depth = sourceCamera == null ? world : sourceCamera.WorldToScreenPoint(world);
-                    Vector4 h = sourceProjection * new Vector4(positions[i].x, positions[i].y, positions[i].z, 1);
-                    if (!IsFinite(h.w) || h.w <= 0 || !IsFinite(h.x) || !IsFinite(h.y)
-                        || !IsFinite(uvs[i].x) || !IsFinite(uvs[i].y)
-                        || (sourceCamera != null && !WithinClipDepth(depth.z, sourceCamera)))
-                    { Fail("target mesh crosses the clip range."); return; }
-                    Vector2 screen = new Vector2(h.x / h.w, h.y / h.w);
-                    if (!IsFinite(screen.x) || !IsFinite(screen.y)) { Fail("Projected mesh exceeds the numeric range."); return; }
-                    min = Vector2.Min(min, screen); max = Vector2.Max(max, screen);
-                    projected.Add(new Vector3(screen.x, screen.y, h.w));
-                }
-                min = Vector2.Max(min, outerScreen.min); max = Vector2.Min(max, outerScreen.max);
-                empty |= min.x >= max.x || min.y >= max.y;
-                int limit = Mathf.Clamp(owner.maxTextureSize, 16, Mathf.Min(2048, SystemInfo.maxTextureSize));
+                { Fail("Mask crosses the camera clip range or is degenerate."); return; }
                 Rect region;
                 int width, height;
-                if (empty) { region = new Rect(0, 0, 1, 1); width = height = 1; }
-                else region = ScreenRegion(min, max, limit, out width, out height);
+                if (!PrepareGeometry(outerScreen, out region, out width, out height)) return;
                 Snapshot slot = spare ?? new Snapshot(); spare = null;
-                pending = slot; pendingIdentity = observed;
+                building = slot;
+                pending = slot;
+                slot.Revision = revision;
                 slot.Outer = outer; slot.Region = region; slot.ScreenFromLocal = maskProjection;
                 slot.Invert = owner.invertMask; slot.Version = ++version;
                 slot.Frame = Time.frameCount; slot.StartTime = Time.realtimeSinceStartup;
@@ -631,20 +591,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 if (extraction == null) extraction = new Material(owner.extractionTemplate) { hideFlags = HideFlags.HideAndDontSave };
                 extraction.shader = owner.extractionTemplate.shader;
                 extraction.CopyPropertiesFromMaterial(owner.extractionTemplate);
-                extraction.mainTexture = observed.mainTexture;
                 extraction.SetFloat("_Threshold", owner.alphaThreshold);
-                projectedMesh.Clear();
-                for (int i = 0; i < projected.Count; i++)
-                {
-                    Vector3 p = projected[i];
-                    projected[i] = new Vector3((p.x - region.xMin) / region.width * 2 - 1,
-                        (p.y - region.yMin) / region.height * 2 - 1, p.z);
-                }
-                if (!empty)
-                {
-                    projectedMesh.SetVertices(projected); projectedMesh.SetUVs(0, uvs);
-                    projectedMesh.SetTriangles(indices, 0, false);
-                }
                 int requestEpoch = epoch;
                 using (var command = new CommandBuffer { name = "FEasyUIMask precision extract" })
                 {
@@ -653,7 +600,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #endif
                     command.SetRenderTarget(slot.Texture);
                     command.ClearRenderTarget(false, true, Color.clear);
-                    if (!empty) command.DrawMesh(projectedMesh, Matrix4x4.identity, extraction, 0, 0);
+                    DrawSources(command);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     command.EndSample(extractionSampler);
 #endif
@@ -686,7 +633,9 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             catch (Exception exception)
             {
                 Fail(exception.Message, true);
-                if (pending != null) { pending.Dispose(); pending = null; }
+                // An exception validating a new request must not dispose the
+                // previous request's RT while the GPU is still reading it.
+                if (building != null && pending == building) { pending = null; building.Dispose(); }
             }
             finally
             {
@@ -729,24 +678,13 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             }
         }
 
-        private bool Validate(out Camera sourceCamera, out Camera maskCamera, out string failure)
+        private bool Validate(out Camera maskCamera, out int display, out string failure)
         {
-            sourceCamera = maskCamera = null;
+            maskCamera = null;
+            display = 0;
             failure = null;
-            if (observed == null)
-                failure = "Bind a standard Image on Target UI.";
-            else if (observed.GetType() != typeof(Image) || observed.type < Image.Type.Simple || observed.type > Image.Type.Filled)
-                failure = "Use a standard Simple, Sliced, Tiled or Filled Image.";
-            else if (observed.overrideSprite == null)
-                failure = "target Sprite is missing.";
-            else if (observed.overrideSprite.associatedAlphaSplitTexture != null)
-                failure = "split Alpha is unsupported.";
-            else if (observed.mainTexture == null)
-                failure = "Target texture is missing.";
-            else if (observed.material != observed.defaultMaterial || HasMeshModifiers())
-                failure = "custom materials and mesh effects are unsupported.";
-            else if (!SystemInfo.supportsAsyncGPUReadback || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))
-                failure = "asynchronous RGBA32 readback is required.";
+            if (!SystemInfo.supportsAsyncGPUReadback || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))
+                failure = "Asynchronous RGBA32 readback is required.";
             else if (SystemInfo.maxTextureSize < 16 || !SystemInfo.IsFormatSupported(
                 UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm,
                 UnityEngine.Experimental.Rendering.FormatUsage.ReadPixels))
@@ -763,31 +701,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             else if (!HasInvertibleTransform(owner.rectTransform) || !IsUsableOuter(owner.rectTransform.rect))
                 failure = "mask outer rectangle is invalid.";
             if (failure != null) return false;
-            if (!HasInvertibleTransform(observed.rectTransform) || !IsUsableOuter(observed.rectTransform.rect))
-            { failure = "Target must have an invertible transform and a finite positive rectangle."; return false; }
-#if UNITY_EDITOR
-            if (!observed.gameObject.scene.IsValid() || !observed.gameObject.scene.isLoaded
-                || Application.IsPlaying(observed.gameObject) != Application.IsPlaying(owner.gameObject)
-                || !UnityEditor.SceneManagement.StageUtility.GetStageHandle(observed.gameObject).Equals(
-                    UnityEditor.SceneManagement.StageUtility.GetStageHandle(owner.gameObject)))
-            { failure = "Target and mask must be loaded objects in the same playing world and editor stage."; return false; }
-#endif
-            int sourceDisplay, maskDisplay;
-            if (!TryGetProjection(observed.GetComponentInParent<Canvas>(true), out sourceCamera, out sourceDisplay, out failure)
-                || !TryGetProjection(owner.canvas, out maskCamera, out maskDisplay, out failure)) return false;
-            if (sourceDisplay != maskDisplay) { failure = "Cross-display projection is unsupported."; return false; }
-            Rect projectedRect;
-            if (!ProjectRect(observed.rectTransform, sourceCamera, ScreenMatrix(observed.rectTransform, sourceCamera), out projectedRect))
-            { failure = "Target crosses the camera clip range or has a degenerate projection."; return false; }
-            return true;
-        }
-
-        private bool HasMeshModifiers()
-        {
-            components.Clear(); observed.GetComponents(components);
-            for (int i = 0; i < components.Count; i++)
-                if (components[i] is IMeshModifier) return true;
-            return false;
+            return TryGetProjection(owner.canvas, out maskCamera, out display, out failure);
         }
 
         private void Complete(AsyncGPUReadbackRequest request, Snapshot slot, int requestEpoch)
@@ -795,7 +709,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             if (pending == slot) pending = null;
             if (!disposed && owner != null) CheckHost();
             if (disposed || owner == null || requestEpoch != epoch || !owner.isActiveAndEnabled
-                || pendingIdentity == null || owner.targetUI != pendingIdentity.rectTransform)
+                || slot.Revision != owner.RequestedRevision || !SourcesStillBound())
             {
                 slot.Dispose();
                 if (disposed) ReleaseExtractionResources();

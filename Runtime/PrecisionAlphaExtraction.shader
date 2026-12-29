@@ -32,7 +32,9 @@ Shader "FEasyUIMask/Precision/AlphaExtraction"
             }
             float4 frag(v2f i) : SV_Target
             {
-                return float4(step(_Threshold, tex2D(_MainTex, i.uv).a), 0, 0, 1);
+                // Transparent samples must not erase an earlier source in the union.
+                clip(tex2D(_MainTex, i.uv).a - _Threshold);
+                return float4(1, 0, 0, 1);
             }
             ENDCG
         }

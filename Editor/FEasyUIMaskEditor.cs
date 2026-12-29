@@ -8,7 +8,7 @@ using UnityEngine.UI;
 [CustomEditor(typeof(FEasyUIMask))]
 public class FEasyUIMaskEditor : Editor
 {
-    private bool showGraphic = true, showResources;
+    private bool showGraphic, showQuality, showResources, showSources;
     internal FEasyUIMask Mask { get { return target as FEasyUIMask; } }
     private void OnEnable() { FEasyUIMaskPreviewQueue.Register(this); }
     private void OnDisable() { FEasyUIMaskPreviewQueue.Unregister(this); }
@@ -22,31 +22,45 @@ public class FEasyUIMaskEditor : Editor
         serializedObject.Update();
         using (new EditorGUI.DisabledScope(true))
             EditorGUILayout.PropertyField(serializedObject.FindProperty("m_Script"));
+        EditorGUILayout.LabelField("Precision Mask", EditorStyles.boldLabel);
+        SerializedProperty useList = serializedObject.FindProperty("useTargetList");
+        SerializedProperty targetUI = serializedObject.FindProperty("targetUI");
+        if (!useList.boolValue)
+        {
+            EditorGUILayout.PropertyField(targetUI, new GUIContent("Target UI"));
+            RectTransform rect = targetUI.objectReferenceValue as RectTransform;
+            Image image = rect == null ? null : rect.GetComponent<Image>();
+            if (image != null && image.GetType() == typeof(Image))
+                EditorGUILayout.LabelField("Target Image Type", image.type.ToString());
+            else if (rect != null)
+                EditorGUILayout.HelpBox("Choose a standard Image, or use a target list for a container.", MessageType.Warning);
+        }
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("invertMask"), new GUIContent("Invert Mask", "Cut holes in the overlay."));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("m_Color"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("m_RaycastTarget"));
+        EditorGUILayout.PropertyField(useList, new GUIContent("Use Target List", "Use the list alone. Target UI is kept for switching back."));
+        if (useList.boolValue)
+        {
+            DrawSources(targetUI);
+            EditorGUILayout.HelpBox("Refresh after layout, scrolling or list changes. Each exclusion removes a branch only from its own source.", MessageType.Info);
+        }
+        else
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
+
+        showQuality = EditorGUILayout.Foldout(showQuality, "Quality", true);
+        if (showQuality)
+        {
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("alphaThreshold"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("maxTextureSize"));
+            EditorGUILayout.HelpBox("Uses the mesh and Sprite alpha of standard Images. Tint and CanvasGroup alpha are ignored. "
+                + "Custom materials, mesh effects and split alpha are unsupported. Two full 2048² RGBA32 slots use about 64 MiB for GPU and CPU data.", MessageType.Info);
+        }
         showGraphic = EditorGUILayout.Foldout(showGraphic, "Graphic", true);
         if (showGraphic)
-            DrawPropertiesExcluding(serializedObject, "m_Script", "m_Material", "targetUI", "realTimeUpdate",
-                "invertMask", "alphaThreshold", "maxTextureSize", "extractionTemplate", "coverageTemplate");
+            DrawPropertiesExcluding(serializedObject, "m_Script", "m_Material", "m_Color", "m_RaycastTarget", "targetUI",
+                "useTargetList", "targets", "realTimeUpdate", "invertMask", "alphaThreshold", "maxTextureSize",
+                "extractionTemplate", "coverageTemplate");
 
-        EditorGUILayout.Space();
-        EditorGUILayout.LabelField("Precision Mask", EditorStyles.boldLabel);
-        SerializedProperty targetUI = serializedObject.FindProperty("targetUI");
-        EditorGUILayout.PropertyField(targetUI, new GUIContent("Target UI"));
-        RectTransform targetRect = targetUI.objectReferenceValue as RectTransform;
-        Image image = targetRect == null ? null : targetRect.GetComponent<Image>();
-        if (image != null && image.GetType() == typeof(Image))
-            EditorGUILayout.LabelField("Target Image Type", image.type.ToString());
-        else if (targetRect != null)
-            EditorGUILayout.HelpBox("Target UI must have a standard Image component.", MessageType.Warning);
-        EditorGUILayout.PropertyField(serializedObject.FindProperty("invertMask"));
-        EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
-        EditorGUILayout.PropertyField(serializedObject.FindProperty("alphaThreshold"));
-        EditorGUILayout.PropertyField(serializedObject.FindProperty("maxTextureSize"));
-        EditorGUILayout.HelpBox("The contour follows one standard Simple, Sliced, Filled or Tiled Image. "
-            + "Set the type and its parameters on the target Image. Target tint, CanvasGroup Alpha and ancestor "
-            + "clipping are excluded from the contour. Split Alpha, custom materials and mesh effects are unsupported.", MessageType.Info);
-        EditorGUILayout.LabelField("Quality", "Point sampling; 16–2048 texels per axis");
-        EditorGUILayout.HelpBox("Precision is limited by the committed texel size. At 2048², two RGBA32 GPU/CPU "
-            + "slots cost about 64 MiB, excluding meshes and driver memory. Async preparation may take several frames.", MessageType.Info);
         if (mask.IsReady)
         {
             Vector2 texel = mask.EffectiveTexelSize;
@@ -69,6 +83,50 @@ public class FEasyUIMaskEditor : Editor
             EditorGUILayout.LabelField("State", mask.IsPreparing
                 ? (mask.IsReady ? "Preparing; previous snapshot retained" : "Preparing first snapshot")
                 : (mask.IsReady ? "Ready" : "Waiting for preview"));
+    }
+
+    private void DrawSources(SerializedProperty single)
+    {
+        SerializedProperty list = serializedObject.FindProperty("targets");
+        int remove = -1;
+        for (int i = 0; i < list.arraySize; i++)
+        {
+            SerializedProperty item = list.GetArrayElementAtIndex(i);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.PropertyField(item.FindPropertyRelative("target"), new GUIContent("Source " + (i + 1)));
+                    if (GUILayout.Button("Remove", GUILayout.Width(64))) remove = i;
+                }
+                SerializedProperty children = item.FindPropertyRelative("includeChildren");
+                EditorGUILayout.PropertyField(children);
+                if (children.boolValue)
+                    EditorGUILayout.PropertyField(item.FindPropertyRelative("exclusions"), true);
+            }
+        }
+        if (remove >= 0) list.DeleteArrayElementAtIndex(remove);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Add Source")) AddSource(list, null);
+            if (single.objectReferenceValue != null && GUILayout.Button("Add Target UI"))
+                AddSource(list, single.objectReferenceValue);
+        }
+        IReadOnlyList<string> report = Mask.SourceReport;
+        if (report.Count == 0) return;
+        showSources = EditorGUILayout.Foldout(showSources, "Last Collection (" + report.Count + ")", true);
+        if (showSources)
+            foreach (string line in report)
+                EditorGUILayout.LabelField(line, EditorStyles.wordWrappedMiniLabel);
+    }
+
+    private static void AddSource(SerializedProperty list, Object target)
+    {
+        int index = list.arraySize++;
+        SerializedProperty item = list.GetArrayElementAtIndex(index);
+        item.FindPropertyRelative("target").objectReferenceValue = target;
+        item.FindPropertyRelative("includeChildren").boolValue = false;
+        item.FindPropertyRelative("exclusions").ClearArray();
     }
 
     private static void AssignPackageResources(SerializedObject serialized)
@@ -146,7 +204,8 @@ internal static class FEasyUIMaskPreviewQueue
     }
     private static bool SameStage(FEasyUIMask mask)
     {
-        return mask.targetUI == null || (!EditorUtility.IsPersistent(mask.targetUI)
+        // List entries are checked individually during collection, never polled by the preview queue.
+        return mask.useTargetList || mask.targetUI == null || (!EditorUtility.IsPersistent(mask.targetUI)
             && mask.targetUI.gameObject.scene.IsValid() && mask.targetUI.gameObject.scene.isLoaded
             && StageUtility.GetStageHandle(mask.targetUI.gameObject).Equals(StageUtility.GetStageHandle(mask.gameObject)));
     }
