@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
-- Include shared texel edges and corners consistently in rendering and hit tests. Withdraw stale hits after texture loss and discard readbacks for removed bindings.
+- Include shared texel edges and corners consistently in rendering and hit tests. Withdraw stale hits after texture loss and discard readbacks when targets, exclusions or Image resources become invalid.
 - Wait for the first layout before validating dimensions. Refresh selected Scene, Game and Prefab previews after a commit and retain the shape when only tint or raycast settings change.
 
 ## [3.0.0] - 2026-11-08

@@ -92,7 +92,7 @@ public sealed class MaskExample : MonoBehaviour
 
 ## 只需要矩形时
 
-在独立 UI 对象上添加 **F_Easy UI Rect Mask**。在 **Area Select Mode** 选择 **UITarget** 并拖入目标，或选择 **Manual**，设置相对自身 Pivot 的 **Target Offset** 与 **Target Size**。点击 **Edit Area** 后在 Scene 拖动中心和边缘，按 Escape 退出。Manual 零宽或零高视为空，反向时覆盖整个外框。旋转目标使用外接矩形。
+在独立 UI 对象上添加 **F_Easy UI Rect Mask**。在 **Target Area Select Mode** 选择 **UITarget** 并将目标拖入 **Target**，或选择 **Manual**，设置 **Offset (from Pivot)** 与 **Size**。点击 **Edit Area** 后在 Scene 拖动中心和边缘，按 Escape 退出。Manual 零宽或零高视为空，反向时覆盖整个外框。旋转目标使用外接矩形。
 
 ## 排查与升级
 

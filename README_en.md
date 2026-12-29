@@ -92,7 +92,7 @@ public sealed class MaskExample : MonoBehaviour
 
 ## For a rectangular mask
 
-Add **F_Easy UI Rect Mask** to a separate UI object. Set **Area Select Mode** to **UITarget** and assign a target, or choose **Manual** and set **Target Offset** relative to the overlay pivot and **Target Size**. Use **Edit Area** to drag the center and edges in the Scene view. Press Escape to exit. Zero Manual width or height is a valid empty area and covers the entire outer rectangle when inverted. Rotated targets use their bounding rectangle.
+Add **F_Easy UI Rect Mask** to a separate UI object. Set **Target Area Select Mode** to **UITarget** and assign **Target**, or choose **Manual** and set **Offset (from Pivot)** and **Size**. Use **Edit Area** to drag the center and edges in the Scene view. Press Escape to exit. Zero Manual width or height is a valid empty area and covers the entire outer rectangle when inverted. Rotated targets use their bounding rectangle.
 
 ## Troubleshooting and upgrades
 

@@ -2,23 +2,27 @@
 
 ## 未发布的组合遮罩候选 / Unreleased composition candidate
 
-记录于 2026-12-29。实测代码为 `6c17d43`，保留 3.0.0 的包版本字段。已发布标签 `v3.0.0` 的范围见下节。候选新增能力和默认行为见[行为参考](Reference.md)，安装和运行示例见[入门](../README.md)。
+记录于 2026-12-29。实测代码为 `b3d160d`，保留 3.0.0 的包版本字段。已发布标签 `v3.0.0` 的范围见下节。候选新增能力和默认行为见[行为参考](Reference.md)，安装和运行示例见[入门](../README.md)。
 
-**验证环境**为 Unity **2022.3.62f3c1 (1623fc0bbb97)**，`com.unity.ugui@1.0.0`，Built-in、Gamma、D3D11、Windows x64 Mono、NVIDIA GeForce RTX 3070 Laptop GPU。两个独立空工程分别用本机 Git 固定提交和本地 `.tgz` 安装，核对包来源、依赖、程序集、材质与 Shader 引用，导入 Package Manager 示例并重启检查。另将旧版工程从 `bada0da` 经 `3a0957b` 升级至候选，保留旧场景和 Prefab。
+**验证环境**为 Unity **2022.3.62f3c1 (1623fc0bbb97)**，`com.unity.ugui@1.0.0`，Built-in、Gamma、D3D11、Windows x64 Mono、NVIDIA GeForce RTX 3070 Laptop GPU。安装检查从两个独立空工程开始，分别用本机 Git 固定提交和本地 `.tgz` 安装，核对包来源、依赖、程序集、材质与 Shader 引用，导入 Package Manager 示例并重启检查。另将旧版工程从 `bada0da` 经 `3a0957b` 升级至候选，保留旧场景和 Prefab。
 
 | 验证组 / Checks | 通过 / Passed |
 | --- | --- |
-| 组合、真实画面、EventSystem、刷新、实时、精度与压力 / Integration Development Player | 331 |
-| Scene、Game、Prefab Stage 画面与预览资源 / Editor previews | 25 |
+| 含 ScrollRect 的组合、画面、EventSystem、刷新、实时、精度与压力 / Integration Development Player | 364 |
+| Scene、Game、Prefab Stage 预览、矩形手柄重绘、Undo / Editor previews | 34 |
 | 原场景、Prefab、Variant、序列化引用与默认值 / Upgrade references | 25 |
 | 四类 Image、脚本指针与旧 UnityEvent 运行 / Upgraded Development Player | 303 |
 | Inspector、Undo、脚本重载与 Domain Reload 开关 / Editor and reload | 11 + 22 |
-| 迟到图集的独立 AssetBundle，单目标实时和列表按需 / Late atlas binding | 9 + 10 |
+| 从 AssetBundle 延迟加载图集，单目标实时和列表按需 / Late atlas binding | 9 + 10 |
 | 已导入的七步示例，非开发版 / Imported sample in non-Development Player | 89 |
 
-旧场景、Prefab、Variant 文件 SHA256 与 3.0.0 基线一致。综合组中 60 组硬轮廓画面与独立 UGUI 参考对比，在一个有效纹素的轴向容差内通过。70 次同快照 GPU 与 CPU 红通道对照共 11,102,599 纹素，差异 0。软边、描边、边距、淡出和 MSAA 外框半覆盖另测。自动输入使用实际 GraphicRaycaster 和 EventSystem，含 StandaloneInputModule 脚本指针分派。候选的真实鼠标点击仍待单独验收。
+对照 3.0.0 的 Windows Player 程序集，52 条公开或受保护的元数据记录全部保留，含矩形枚举常量。原 20 份 `.meta` 文件内容和程序集定义未变，候选 32 个资源 GUID 无重复。这些检查覆盖所测类型与夹具，升级时仍应在业务工程副本中复测。
 
-These checks used the candidate code at `6c17d43` on the configuration above. The version field remains 3.0.0 pending release. Fresh projects installed a pinned local Git revision and a local `.tgz` separately, imported the sample through Package Manager and verified it after restart. The previous release's scene, Prefab and Variant retained identical file hashes through upgrade. In the integration suite, 60 hard-contour comparisons passed within one effective texel per axis against independent UGUI rendering. Seventy comparisons of GPU and CPU red-channel data covered 11,102,599 texels with zero mismatches. Separate tests exercised softness, stroke, margin, fading and partial MSAA coverage. EventSystem checks included scripted StandaloneInputModule dispatch. Physical mouse input for this candidate still awaits confirmation.
+The Windows Player assembly retained all 52 baseline public and protected metadata entries checked, including the rectangle enum values. The original 20 metadata files and assembly definitions are unchanged. All 32 candidate asset GUIDs are distinct. Test upgrades in a copy of the consuming project.
+
+旧场景、Prefab、Variant 文件 SHA256 与 3.0.0 基线一致。滚动停稳后改变布局、Sprite、进度及列表再统一刷新。八级嵌套 Mask、超限拒绝与恢复、回读时丢失 Sprite 和排除节点均已复验。综合组中 68 组硬轮廓画面与独立 UGUI 参考对比，在一个有效纹素的轴向容差内通过。78 次同快照 GPU 与 CPU 红通道对照共 12,009,345 纹素，差异 0。软边、描边、边距、淡出和 MSAA 外框半覆盖另测。自动输入使用实际 GraphicRaycaster 和 EventSystem，含 StandaloneInputModule 脚本指针分派。候选的真实鼠标点击仍待单独验收。
+
+These checks used the candidate code at `b3d160d` on the configuration above. The version field remains 3.0.0 pending release. Fresh projects installed a pinned local Git revision and a local `.tgz` separately, imported the sample through Package Manager and verified it after restart. The previous release's scene, Prefab and Variant retained identical file hashes through upgrade. In the integration suite, 68 hard-contour comparisons passed within one effective texel per axis against independent UGUI rendering. Seventy-eight comparisons of GPU and CPU red-channel data covered 12,009,345 texels with zero mismatches. Separate tests exercised softness, stroke, margin, fading and partial MSAA coverage. EventSystem checks included scripted StandaloneInputModule dispatch. Physical mouse input for this candidate still awaits confirmation.
 
 ### 延迟与资源 / Latency and resources
 
@@ -26,19 +30,19 @@ These checks used the candidate code at `6c17d43` on the configuration above. Th
 
 | 场景 / Case | RT | 来源和模板绘制 / Draws | CPU ms | GPU ms |
 | --- | --- | --- | --- | --- |
-| 单图 / Single | 130 × 130 | 1 | 0.28 / 0.41 | 0.63 / 0.86 |
-| 两个远端目标 / Sparse pair | 553 × 385 | 2 | 0.33 / 0.47 | 0.63 / 0.81 |
-| 95,344 顶点平铺 / Dense tiles | 446 × 176 | 2 | 2.44 / 2.96 | 0.28 / 0.43 |
-| 嵌套裁剪 / Nested clipping | 422 × 284 | 7 | 0.51 / 0.55 | 0.02 / 1.02 |
-| 裁剪与边缘 / Clipping and edges | 454 × 316 | 7 + 4 边缘处理 / edge passes | 0.55 / 0.76 | 0.24 / 0.87 |
-| 同组，尺寸限制 128 / Cap of 128 | 128 × 90 | 7 + 4 | 0.55 / 0.63 | 0.32 / 0.85 |
+| 单图 / Single | 130 × 130 | 1 | 0.31 / 0.42 | 0.36 / 0.59 |
+| 两个远端目标 / Sparse pair | 553 × 385 | 2 | 0.33 / 0.40 | 0.56 / 0.67 |
+| 95,344 顶点平铺 / Dense tiles | 446 × 176 | 2 | 2.43 / 3.13 | 0.17 / 0.47 |
+| 嵌套裁剪 / Nested clipping | 422 × 284 | 7 | 0.54 / 0.63 | 0.07 / 0.66 |
+| 裁剪与边缘 / Clipping and edges | 454 × 316 | 7 + 4 边缘处理 / edge passes | 0.58 / 0.84 | 0.27 / 0.80 |
+| 同组，尺寸限制 128 / Cap of 128 | 128 × 90 | 7 + 4 | 0.69 / 0.93 | 0.40 / 0.81 |
 
-- 启动时从 Start 到首次自动就绪为 5 帧、114.7 ms，含窗口调整，仅一次。预热后 50 次重新启用至首次提交，p50 / p95 为 14.06 / 14.33 ms。108 次显式请求至就绪为 13.89 / 20.69 ms，最大 54.37 ms。连续 90 帧单目标运动、缩放与填充动画中提交 44 次，采样显示和命中一致，停止后收敛至 37%。不保证固定帧数。
+- 启动时从 Start 到首次自动就绪为 4 帧、107.3 ms，含窗口调整，仅一次。预热后 50 次重新启用至首次提交，p50 / p95 为 14.06 / 14.32 ms。119 次显式请求至就绪为 13.89 / 20.62 ms，最大 54.34 ms。连续 90 帧单目标运动、缩放与填充动画中提交 44 次，采样显示和命中一致，停止后收敛至 37%。不保证固定帧数。
 - 六组各 120 个稳定帧未新增提取或回读，各 1,000 次稳定命中查询和稳定帧的主线程 GC.Alloc 采样均为 0。微测时暂停输入模块隔离指针活动，用主动分配作阳性对照。提交帧仍有分配。100 次启停中有 50 次在准备中关闭，资源清点回到基线。
-- 两份 2048² RGBA32 颜色与 CPU 副本合计约 64 MiB。带模板压力用例实际选择 D32_SFloat_S8_UInt，Unity 报告两张 RT 共约 96 MiB，CPU 数组另有 32 MiB。边缘临时纹理按尺寸估计另需 16 MiB，合计约 144 MiB，未含网格、命令、驱动和回读中转。此为资源估算，未测完整驱动峰值。六次大图刷新 p50 / p95 为 14.32 / 22.50 ms。
+- 两份 2048² RGBA32 颜色与 CPU 副本合计约 64 MiB。带模板压力用例实际选择 D32_SFloat_S8_UInt，Unity 报告两张 RT 共约 96 MiB，CPU 数组另有 32 MiB。边缘临时纹理按尺寸估计另需 16 MiB，合计约 144 MiB，未含网格、命令、驱动和回读中转。此为资源估算，未测完整驱动峰值。六次大图刷新 p50 / p95 为 14.30 / 22.31 ms。
 - 在 512 × 256 的 1、2、4、8 px 条纹和间隙样例中，默认质量实际步长 1 px，画面与源数据逐点一致。限制到 256 时步长约 2.02 px，限制到 128 时约 4.10 px，均有细节损失。命中仍跟随生成的画面。根据显存与所需细节调整上限。
 
-The table reports one run's median and 95th percentile CPU submission and GPU extraction times in milliseconds. GPU markers exclude readback wait and final Canvas rendering. Timing noise is substantial. Cold readiness including a window resize took five frames in one run. Warm enable-to-commit was 14.06 / 14.33 ms over 50 trials. Explicit requests took 13.89 / 20.69 ms over 108 trials with a maximum of 54.37 ms. No fixed latency is promised.
+The table reports one run's median and 95th percentile CPU submission and GPU extraction times in milliseconds. GPU markers exclude readback wait and final Canvas rendering. Timing noise is substantial. Cold readiness including a window resize took four frames in one run. Warm enable-to-commit was 14.06 / 14.32 ms over 50 trials. Explicit requests took 13.89 / 20.62 ms over 119 trials with a maximum of 54.34 ms. No fixed latency is promised.
 
 Each case went 120 stable frames without new extraction or readback. Main-thread GC.Alloc recorded zero samples over those frames and 1,000 steady queries per case with a positive control and the input module paused for this measurement. Refresh frames still allocate. Owned resources returned to baseline after 100 cycles. Two full 2048² RTs with D32/S8 used about 96 MiB as reported by Unity, plus 32 MiB of CPU arrays and an estimated 16 MiB of temporary effect storage. Driver peak, staging and mesh memory are additional. The strip test retained 1–8 px features at native pitch and lost detail at 2.02 and 4.10 px per texel. Hits continued to match the sampled output.
 
