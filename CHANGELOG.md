@@ -6,9 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
 - Support Sliced, Filled and Tiled on the bound standard Image. Use the generated mesh for nine-slice borders, fill geometry, repeat UVs and partial tiles.
 - Follow animated fill properties in real-time mode and recognize valid empty fills and borderless tiles with the center disabled.
+- Combine standard Images in an opt-in target list. Include subtrees, exclude individual branches and inspect duplicate or skipped sources in the Inspector.
+- Optionally apply each target's RectMask2D and Image-based Mask ancestors, including hidden stencil graphics. Refresh lists and target clipping on demand.
+- Apply a screen-pixel margin to the merged contour and hit area. Add a centered stroke and feather without changing hit testing. Alpha fades reuse the committed shape.
+- Expose RequestedRevision, CommittedRevision and SourceReport. Import the seven-step Interactive Mask Guide from Package Manager.
+
+### Changed
+
+- Project source meshes on the GPU and share a region across the selected Images. Existing precision masks retain their single binding with target clipping and edge effects off.
 - Defer extraction when Canvas callbacks change the input during rebuild. Display and raycasts use the same committed snapshot.
+
+### Fixed
+
+- Include shared texel edges and corners consistently in rendering and hit tests. Withdraw stale hits after texture loss and discard readbacks for removed bindings.
+- Wait for the first layout before validating dimensions. Refresh selected Scene, Game and Prefab previews after a commit and retain the shape when only tint or raycast settings change.
 
 ## [3.0.0] - 2026-11-08
 

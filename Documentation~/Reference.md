@@ -4,80 +4,171 @@
 
 ## 精确组件 FEasyUIMask / Precision component
 
-本文描述当前开发版本。**3.0.0** 发布版的精确组件支持单个标准 Simple Image。当前开发版本增加 Sliced、Filled、Tiled。各版本的验证范围见 [Release](Release.md)。
+当前开发候选使用 `F_EasyUIMask` 命名空间，运行时程序集为 `FEasyUIMask`，编辑器程序集为 `FEasyUIMask.Editor`。`v3.0.0` 标签只支持单个 Simple Image。旧 3.0.0 实例仍使用 `targetUI`，新增列表、目标裁剪和边缘效果均默认关闭。验证范围见 [Release](Release.md)。
 
-This reference covers the development version. The **3.0.0** release supports a single standard Simple Image. The development version adds Sliced, Filled and Tiled. See [Release](Release.md) for the scope verified in each version.
+The candidate keeps the `F_EasyUIMask` namespace and the `FEasyUIMask` and `FEasyUIMask.Editor` assemblies. The published `v3.0.0` tag supports one Simple Image. Upgraded instances keep their single target. Lists, target clipping and edge effects default to off.
 
-### 目标与形状 / Target and shape
+### 绑定来源 / Selecting sources
 
-- `targetUI` 必须是自身带有标准 `UnityEngine.UI.Image` 的 RectTransform。Image 类型支持 Simple、Sliced、Filled 和 Tiled，且必须有 Sprite。不接受派生 Image、自定义材质、IMeshModifier、RawImage、TMP、分离 Alpha、多目标或子节点组合。
-- Sliced 跟随 UGUI 实际生成的边框和中心，包括无 Border 时的回退和尺寸不足时的边框调整。Filled 跟随所有标准 Fill Method 和合法 Origin，径向填充遵循方向设置。Tiled 使用原网格的分块或重复 UV，遵循源纹理 Wrap 和 Filter，保留边缘不足一块时的裁切。超过 UGUI 平铺顶点限制时，采用 Unity 调整后的网格。
-- 使用 Canvas 重建后的实际网格与 UV0，保留透视插值，支持旋转、镜像、非等比缩放、Preserve Aspect、Sprite Mesh、凹形和内部孔洞的提取设计。不可读源纹理通过 GPU 采样，无需读取源纹理 CPU 数据。
-- 纹理采样 Alpha >= `alphaThreshold` 定义二值形状。遵循源纹理的采样设置；忽略 Image 颜色、顶点 Alpha 和 CanvasGroup Alpha。更换 Sprite/图集绑定后使用当次实际纹理和 UV。
-- 目标祖先 Mask/RectMask2D 的可见裁剪不参与提取，不能称为完整屏幕最终可见形状。遮罩自身 Shader 保留 UGUI Stencil、矩形裁剪、softness 和 AlphaClip 路径；自身 Stencil、嵌套 Stencil、RectMask2D 与 softness 已有代表性验证，不扩展到任意裁剪组合。视觉 softness 不改变标准 UGUI 祖先射线过滤规则。
-- 正向覆盖形状，反向覆盖外框内形状以外的部分；遮罩外框以外始终无显示和命中。颜色透明度与 `raycastTarget` 独立，洞口放行仅表示本遮罩不拦截，不保证下层收到事件。
+| 选择 / Selection | 行为 / Behavior |
+| --- | --- |
+| `useTargetList = false` | 只取 `targetUI` 自身的标准 Image。`applyTargetClipping` 默认关闭。Only the Image on the assigned object participates. Target clipping defaults to off. |
+| `useTargetList = true` | 仅用 `targets`，保留原 `targetUI`。每次刷新重新遍历所选来源。Only the list contributes. Switching back restores the single binding. |
+| `new MaskSource(target)` | 默认绑定自身。可独立指定 `includeChildren` 和 `applyClipping`。Both flags default to false and apply per entry. |
+| `includeChildren = true` | 收集根及后代，可用纯 RectTransform 作根。`exclusions` 中每个后代及其子树只从该项剔除。Collect the root and descendants, including nested canvases. Exclusions affect only this entry. |
 
-Bind one standard Simple, Sliced, Filled or Tiled Image with an assigned Sprite. The rebuilt mesh, UV and sampled texture Alpha define the binary contour, including holes. Sliced follows UGUI's generated border and center. Filled uses the target's fill method, origin and radial direction. Tiled preserves generated partial tiles, source Wrap and Filter, and UVs outside 0–1. At high tile counts, the contour follows the mesh after UGUI adjusts tile sizes. Source Read/Write is unnecessary. Tint, vertex/CanvasGroup Alpha and target ancestor visibility clipping are excluded. Unsupported inputs invalidate the mask. Representative own Stencil, nested Stencil, RectMask2D and softness paths passed the P1 checks.
+- `MaskSource` 是可序列化的类，公开 `RectTransform target`、`bool includeChildren`、`bool applyClipping`、`List<RectTransform> exclusions`。支持无参构造和 `MaskSource(RectTransform target, bool includeChildren = false, bool applyClipping = false)`。列表增删或替换后请刷新。
+- 自动收集跨嵌套 Canvas。跳过插件遮罩与辅助对象所在的分支、隐藏的模板图形、RawImage、文字和派生 Graphic。普通容器和跳过的非插件 Graphic 仍可向下遍历。不会沿其他遮罩的引用递归。`SourceReport` 是最近一次收集的只读视图，列出参与、禁用、重复、排除、跳过的原因。相同 Image 和相同裁剪选择只取一次。不同裁剪策略各自贡献，未裁剪的来源可能填回另一项被裁掉的部分。
+- 自动收集到的标准 Image 仍需通过资源和投影验证。子树中没有可收集的 Image 可以是有效空。显式列表为空、条目丢失、排除引用为空或不在根的后代中、显式绑定不受支持的目标、缺少 Sprite 或材质不符，都会使整份结果失效。仅在 `includeChildren` 开启时使用排除列表。
+
+`MaskSource` is a serializable class with a parameterless constructor and the constructor shown above. Add, replace or remove entries and refresh. A subtree can start at a container. Collection skips plugin branches, hidden stencil graphics and unsupported Graphic types, and never follows another overlay's references. `SourceReport` describes the latest traversal. A given Image and clipping choice contributes once. A second, unclipped source can add back pixels removed by a clipped source. Collected standard Images still need valid resources and projections. A subtree with no eligible Images can be empty. An empty explicit list, missing entry, invalid subtree exclusion, unsupported explicit target or invalid Image fails the whole request.
+
+### 网格与透明度 / Mesh and alpha
+
+取 Canvas 重建后的标准 `UnityEngine.UI.Image` 网格、UV0 和当前 Sprite 纹理，用 GPU 采样，保留透视插值。无需开启 Read/Write。采样 Alpha ≥ `alphaThreshold` 才计入，默认 0.5。忽略目标 Image 颜色、顶点 Alpha、CanvasGroup Alpha 和目标自身的点击设置。
+
+| 类型 / Image type | 取形依据 / Contour |
+| --- | --- |
+| Simple | 实际四边形或 Sprite Mesh，支持 Preserve Aspect、凹形与孔洞。Generated quad or Sprite Mesh, including aspect preservation and holes. |
+| Sliced | 跟随九宫格边框调整、中心开关和无 Border 时的回退。Uses UGUI's border adjustment, center flag and borderless fallback. |
+| Filled | 取当前填充量、所有合法方法和起点、径向方向。实测引擎在 `fillAmount < 0.001` 生成空网格。Uses the current fill, method, origin and direction. Very small fills can be empty. |
+| Tiled | 保留图集分块、重复 UV 和末块裁切。遵循 UGUI 的顶点上限调整。无 Border 且关闭 Fill Center 时为空。Preserves atlas tiles, repeating UVs and partial tiles. UGUI can increase tile sizes. A borderless tile with its center off is empty. |
+
+采样沿用实际纹理的过滤、Wrap 和图集 UV。压缩、缩放、纹理边缘和图集留白都会影响临界像素。换图或图集重绑定后，按刷新规则采集当前网格。没有专门适配分离 Alpha、Image 派生类、自定义材质或 `IMeshModifier`（包括 Outline、Shadow）。RawImage、TMP 不提供本组件的轮廓。
+
+The GPU samples the current Sprite via the rebuilt Image mesh and UV0, including perspective interpolation. Source Read/Write is unnecessary. Texture alpha at or above the threshold contributes. Target tint, vertex and CanvasGroup alpha and target raycast settings do not enter this test. Filtering, wrapping, atlas padding, compression and downsampling can change boundary pixels. Refresh after a sprite swap or atlas binding as described below. Split alpha, Image subclasses, custom materials and mesh modifiers are unsupported.
+
+### 目标裁剪与自身裁剪 / Two clipping paths
+
+1. **目标来源**默认忽略祖先裁剪。显式开启后按 UGUI 的排序根、`maskable` 和实际 CanvasRenderer 裁剪状态取有效祖先。RectMask2D 相交时计入 padding，按实际矩形裁剪的 softness 计算两轴覆盖率乘积。软裁剪阈值为 128/255，硬裁剪为 0.5，和目标纹理 Alpha 阈值分别判定。直接切换 `maskable` 后，UGUI 可能保留已注册的矩形裁剪，直到重新计算裁剪或换父级。
+2. **目标的模板链**使用独立深度模板附件重绘标准 Mask 和 Image，支持隐藏模板和嵌套，最多八级。模板可以使用无 Sprite 的白色 Image。模板测试使用纹理 Alpha、模板图形和继承透明度及矩形裁剪的乘积，阈值为 0.001。启用裁剪时，明确选择的隐藏模板图形自身贡献空。不会检测兄弟对象或三维物体遮挡。
+3. **遮罩自身**由 UGUI 独立应用自身祖先的 Stencil、RectMask2D、softness 和射线过滤。视觉软边不改写祖先的点击判定。组合作用时，先提取被选来源的轮廓，再由遮罩所在层级裁剪整个覆盖层。
+
+Target ancestor clipping is opt-in. It respects the sorting root, maskability and effective renderer state. Intersected RectMask2Ds use padding and the renderer's softness, with a coverage threshold of 128/255 for soft clipping and 0.5 otherwise, independent of the source alpha threshold. Recalculate clipping if a maskability change leaves an old rectangle registered in UGUI. Up to eight nested standard Masks with Image graphics are rebuilt in a private stencil buffer. Their alpha test uses 0.001 after tint, inherited opacity and rectangle clipping. A hidden Mask can clip descendants without contributing its own visible graphic. Occlusion by other objects is outside scope. The overlay's own ancestors separately apply UGUI stencil, rectangle clipping, softness and their normal raycast rules.
+
+### 轮廓、装饰与点击 / Shape, appearance and hits
+
+每项取形并按选项裁剪后做并集。合并结果先调整边距，再按模式选择覆盖区并绘制装饰。外扩和内缩保留必要的外框附近采样空间，最终输出限于自身 RectTransform。下表假定 `raycastTarget` 为真，且不受其他 UI 过滤。
+
+| 状态 / State | 正向 / Forward | 反向 / Inverted |
+| --- | --- | --- |
+| 有效轮廓 / Valid | 形状内，含边界 / Inside including boundary | 外框内的形状外部 / Outside the shape within the host |
+| 有效空 / Valid empty | 无 / None | 整个外框 / Whole host |
+| 首次准备中、无效或外框外 / First preparation, invalid or outside host | 无 / None | 无 / None |
+| 等待普通变化 / Ordinary update pending | 旧的完整结果 / Previous snapshot | 旧的完整结果 / Previous snapshot |
+
+禁用但配置正确、全透明、空填充、空平铺、完全裁掉或最终与外框无交集的来源贡献空。无效配置清空显示与命中并保留宿主。洞口放行只表示本遮罩不拦截。`raycastTarget = false` 让 UGUI 跳过该 Graphic，此时过滤器作为祖先不限制后代。`color.a` 与 `CrossFadeAlpha` 变化复用当前轮廓。淡出不会自动关闭或停止拦截。
+
+`margin` 使用屏幕像素。正值扩大目标形状和反向洞口，负值收缩它们。可以合并邻近区域、闭合孔洞或把细线缩至空。`strokeWidth` 和 `feather` 为以调整后边界为中心的总宽度。羽化线性改变填充覆盖率，反向时翻转填充。`strokeColor.a` 控制描边不透明度，遮罩透明度影响填充和描边。描边与羽化都不扩大点击区。
+
+The union is evaluated before applying the margin. Positive values grow the target shape and inverted hole. Negative values erode them. Nearby shapes may merge, holes may close and thin features may disappear. Stroke and feather are centered on the adjusted boundary and affect appearance only. Inversion flips fill coverage. Overlay alpha scales both fill and stroke. Fading leaves the object and its raycast setting intact. Disabled but valid, transparent, fully clipped, empty or out-of-bounds sources can yield a valid empty shape. Invalid input clears both outputs without closing the host. A pass-through never guarantees a specific receiver.
+
+离散规则如下。`p` 为每纹素的屏幕像素长度。到最近异类纹素中心的距离为 `r` 个纹素，在搜索半径内，形状内取 `d = (r - 0.5) * p`，外部取相反数。`d + margin >= 0` 的位置保留。对调整后的结果重算距离。非零羽化宽度对应 `saturate(0.5 + d / feather)`，非零描边宽度对应 `saturate(0.5 + (strokeWidth / 2 - abs(d)) / p)`。零宽关闭相应效果。命中读取最终 R ≥ 128 的几何区域。纹素共享边线和角点归形状，CPU/GPU 在 0.0005 纹素容差内取相邻最大覆盖。
+
+For the formulas above, `p` is the screen-pixel pitch and `r` is the distance to the nearest opposite texel center within the bounded search. Signed distance `d` is positive inside. Margin is applied once, then distances are recomputed for stroke and feather. CPU hits use the resulting binary red channel. Adjacent closed texels share edges and corners with a 0.0005-texel tolerance on both CPU and GPU.
 
 ### 公共 API / Public API
 
-| 字段或属性 / Member | 默认或含义 / Default or meaning |
+| 字段 / Field | 默认与含义 / Default and meaning |
 | --- | --- |
-| `targetUI: RectTransform` | null；绑定目标自身 / target itself |
-| `realTimeUpdate: bool` | false；启用时检查目标状态、投影及脏通知 / observe target changes |
-| `invertMask: bool` | false；true 为外围覆盖 / cover the outside |
-| `alphaThreshold: float` | 0.5；有效范围 [0.001, 1] / valid threshold range |
-| `maxTextureSize: int` | 2048；有效上限钳制到 16～min(2048, 设备上限) / clamped size cap |
-| `FailureReason: string` | 最近失败原因，只读 / last failure, read-only |
-| `IsReady: bool` | 存在完整已提交快照 / a complete snapshot is committed |
-| `IsPreparing: bool` | 等待网格重建或异步回读，可能同时已就绪 / mesh rebuild pending or readback in flight |
-| `EffectiveTexelSize: Vector2` | 已提交纹素的屏幕像素尺寸，未就绪为零 / screen pixels per committed texel |
+| `RectTransform targetUI` | null，单目标 / Single binding |
+| `bool applyTargetClipping` | false，单目标的祖先裁剪 / Clip the single target |
+| `bool useTargetList` · `List<MaskSource> targets` | false，空列表 / Empty list, disabled |
+| `bool realTimeUpdate` | false，仅用于不取祖先裁剪的单目标 / Live tracking for a single source without target clipping |
+| `bool invertMask` | false，开启时镂空 / Invert to cut holes |
+| `float alphaThreshold` | 0.5，有效范围 [0.001, 1] / Inclusive threshold |
+| `int maxTextureSize` | 2048，限制到 [16, min(2048, 设备上限)] / Clamped to device and package limits |
+| `float margin` | 0，范围 [−128, 128] 屏幕像素 / Signed screen pixels |
+| `float strokeWidth` · `float feather` | 0，范围 [0, 128] 屏幕像素 / Total width in screen pixels |
+| `Color strokeColor` | 白色 / White |
+| `color` · `raycastTarget` · `maskable` | 沿用 UGUI Graphic 与 MaskableGraphic / Standard UGUI properties |
+
+| 只读属性 / Read-only property | 用途 / Meaning |
+| --- | --- |
+| `bool IsReady` | 有完整快照，等待下一份时仍可能为真 / A snapshot exists, possibly the previous one |
+| `bool IsPreparing` | 有待处理请求、重建重试或回读 / Queued work, mesh retry or pending readback |
+| `uint RequestedRevision` | 显式请求序号，自动更新沿用上次序号 / Explicit request number retained by automatic updates |
+| `uint CommittedRevision` | 当前提交对应的请求序号，无结果时为 0 / Request number of the active snapshot, 0 when absent |
+| `string FailureReason` | 最近的失败说明，成功提交采样请求后清除 / Last failure, cleared on successful submission |
+| `IReadOnlyList<string> SourceReport` | 最近列表收集记录，后续收集会替换内容 / Latest list traversal, reused on refresh |
+| `Vector2 EffectiveTexelSize` | 已提交纹素的屏幕像素宽高，无结果时为零 / Screen pixels per committed texel, zero when absent |
 
 | 方法 / Method | 契约 / Contract |
 | --- | --- |
-| `Init()` | 幂等准备活动播放实例的私有状态，不激活或关闭宿主，不要求已有 Canvas / prepare an active playing instance without activation |
-| `ConfigureResources(Material extraction, Material coverage)` | 分配正式包材质模板，撤销旧资源并请求重采样，不修改原材质 / configure templates and request resampling |
-| `RefreshMask()` | 排队并重新采样同引用纹理，可激活自身，不激活父节点或启用组件 / queue a fresh sample, activating only this object if needed |
-| `Close()` | 清空结果并停用整个宿主，保留全部配置 / clear state and deactivate the host, retaining configuration |
+| `Init()` | 为活动播放实例准备资源，可重复调用，无需已有 Canvas / Optional and idempotent, no activation |
+| `ConfigureResources(Material extraction, Material coverage)` | 设置两个包内模板，撤销旧状态并请求重采样 / Supply both package templates and invalidate previous state |
+| `RefreshMask()` | 播放时提交请求，可激活自身，不激活父级或启用组件 / Queue a fresh sample in play mode, activating only this object if necessary |
+| `Close()` | 清空结果并停用整个宿主，保留配置 / Clear state and deactivate the whole host, retaining configuration |
+| `IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)` | UGUI 射线过滤回调，参数使用对应的事件摄像机，Overlay 传 null / Raycast filter, use the event camera or null for Overlay |
 
-没有 `areaSelectMode`、`targetOffset`、`targetSize` 或 `p0*` 字段。不保留实验开关、局部对照探针和同名矩形别名。
+### 刷新与等待 / Refresh and readiness
 
-### 提交、失效与刷新 / Commit and refresh
+首次启用自动准备，自动提交可能使用序号 0。显式请求会增加 `RequestedRevision`，同帧多次请求可合并。自动更新不会产生新的显式序号。编辑器主动刷新预览也会递增序号。请把请求号作为同一实例、同一业务步骤内的凭据，不跨重载保存。下面的方法可放到独立控制器上，在布局或滚动结束后调用 `StartCoroutine(RefreshStep(mask))`。需要全程防误触时，用额外的输入层守住等待和失效阶段，见[完整示例](../Samples~/Guide/GuideMaskExample.cs)。
 
-首份异步回读完成前不显示、不命中。GPU RT、CPU RGBA32 数据、模式、外框和投影一起提交。普通目标变化等待期间保留上一份完整结果；连续变化按生成顺序完成，不因每帧都有新变换而永远丢弃全部结果。换目标/身份、关闭、失效、销毁或重载使过期回调失去提交资格，过期错误也不能覆盖新状态。
-
-宿主 RectTransform、外框、根 Canvas、观察摄像机/viewport/投影/裁剪范围等结构变化触发旧结果清空并重新准备，不继续保留映射失效的快照。代码在结构回调、LateUpdate、Canvas 绘制前和精确射线查询时检查宿主；代表性在途宿主/摄像机变化已通过同帧失效与恢复后画面对照，任意脚本/布局时序尚未穷尽，**当前支持声明限于稳定宿主和观察投影**。
-
-缺少目标、Sprite、正式资源、不支持配置、无效变换或投影时，显示和点击均为空，宿主和配置保留，Inspector 与 `FailureReason` 提供失败原因。禁用目标、全透明图、完全越界、UGUI 生成的空 Filled，以及无 Border 且关闭 Fill Center 的空 Tiled 都是有效空形状。正向无覆盖或命中，反向覆盖整个外框。已验证的 Unity 2022.3.62f3c1 在 `fillAmount < 0.001` 时生成空 Filled 网格。
-
-显式刷新与实时变化请求在 LateUpdate 合并，Canvas 更新期间新增请求保留。如果输入在重建期间变化，或 UGUI 因完全裁切跳过了需要更新的网格，遮罩会短暂保留已有快照并有限重试。网格仍无法取得时，结果失效。实时关闭时，目标类型、填充、尺寸、Sprite 或纹理内容的变化需要显式刷新，宿主结构刷新仍生效。实时开启时比较实际输入状态并订阅网格、材质脏通知和图集注册。外部原生纹理写入等无法检测的内容变更仍应主动刷新。填充持续变化期间，画面和点击会一起更新，可能共同落后于目标。
-
-Rendering and CPU hits begin with the first completed snapshot. Ordinary target changes retain the previous result while preparation runs, so both outputs can lag during a fill animation. Identity and host mapping changes invalidate outdated results. Disabled, transparent and fully out-of-bounds targets and UGUI's empty Filled or borderless Tiled meshes are valid empty shapes. Unity 2022.3.62f3c1 generates an empty Filled mesh below a fill amount of 0.001. Invalid input clears both outputs even when inverted. Canvas rebuilds that skip or change the target mesh are retried a limited number of times. With real-time updates disabled, target changes await explicit refresh or a host structure refresh. Explicit refresh resamples unchanged texture references as well.
-
-### 资源、精度与延迟 / Resources, precision and delay
-
-包内 `PrecisionAlphaExtraction.mat`、`PrecisionCoverage.mat` 序列化引用 Shader；脚本 importer 的 defaultReferences 为新增编辑器组件赋值。Inspector 的资源恢复按钮通过序列化事务修改引用。运行时创建组件必须自行持有序列化资源引用并初始化，例如：
+First enable prepares the shape automatically and can commit revision zero. Explicit requests increment the revision. Multiple calls in one frame may coalesce. Automatic updates retain the latest number. A forced editor preview also increments it. Treat the number as local to this instance and step. After layout settles, run this coroutine from a separate controller. Keep an independent input guard if clicks must be blocked before readiness or during failures.
 
 ```csharp
-[SerializeField] private Material extraction; // PrecisionAlphaExtraction.mat
-[SerializeField] private Material coverage;   // PrecisionCoverage.mat
-
-void Configure(F_EasyUIMask.FEasyUIMask mask, RectTransform image)
+private System.Collections.IEnumerator RefreshStep(F_EasyUIMask.FEasyUIMask mask)
 {
-    mask.ConfigureResources(extraction, coverage);
-    mask.targetUI = image;
-    mask.invertMask = true;
     mask.RefreshMask();
+    uint request = mask.RequestedRevision;
+    while (mask != null && mask.RequestedRevision == request && mask.IsPreparing)
+        yield return null;
+
+    if (mask == null || mask.RequestedRevision != request) yield break;
+    if (!mask.IsReady || mask.CommittedRevision != request)
+    {
+        UnityEngine.Debug.LogWarning(mask.FailureReason ?? "Mask request interrupted");
+        yield break;
+    }
+    // This request is visible. Release the step's input guard here.
 }
 ```
 
-不依赖 Shader.Find、Resources 隐式加载或 P0 工具菜单。每实例只修改自己生成的 Material、Mesh、RT 和字节数组，不改目标层级、共享材质或原图。关闭立即撤销提交资格，在途提取资源保留到 GPU 回调结束；域重载/退出可等待该实例 GPU 队列排空。普通刷新和每次点击均不等待 GPU。
+- 轮廓在 LateUpdate 准备，等待 Canvas 重建，读取每个来源当次布局。重建期间输入变化时有限重试，新增请求保留。一次只有一份回读在途。投影、外框、正反模式、GPU 输出和 CPU 字节一起提交。新显式请求会取代旧请求。不要在每帧显式刷新，否则可能持续替换待提交的结果。
+- 实时关闭时，普通目标变动等待显式或结构刷新。换图、滚动、改层级或裁剪链、列表、边缘参数后，应等布局稳定再刷新。显式请求会对同引用纹理重新采样。切换来源模式或裁剪选项后也应刷新。
+- 开启 `realTimeUpdate` 后，仅单目标且 `applyTargetClipping` 关闭时检查输入状态、目标变换、网格和材质脏通知、图集注册与填充属性。连续动画期间显示和点击允许一起滞后。无法检测的外部纹理写入仍需显式刷新。列表和目标裁剪保留开关值，按需刷新。
+- 宿主变换、尺寸、Canvas 或观察投影失效时，撤销旧映射并请求重新准备。关闭、销毁、过期请求和准备中丢失的绑定不能重新提交旧快照。修复配置后可显式刷新。活动 RT 丢失时清空相应命中并请求恢复。无法创建 RT、缺少硬件能力或回读失败时检查 `FailureReason`。
 
-屏幕区域 RT 使用线性 RGBA32、Point/Clamp、无 mipmap/MSAA。未降采样时边界对齐屏幕像素网格；尺寸触顶后共同调整两轴纹素步长、区域、尺寸和保护边。CPU 仅查询同提交纹素的 R 通道，边界受离散采样限制，不承诺无限精度。继续使用 RGBA32，尚未引入未经回归的 R8/单通道优化；2048² 双槽 GPU/CPU 数据合计约 64 MiB，不含其他开销。本次 P1 回读中位数约 16.4 ms、最大约 104.76 ms；不承诺固定帧数或零延迟。
+Preparation runs in LateUpdate after requesting a Canvas rebuild. Re-entrant requests survive. A changing mesh can be retried a limited number of times. One readback can be in flight. Projection, bounds, mode, GPU result and CPU bytes commit together. A newer explicit request supersedes an older one. Requesting every frame can prevent a pending result from committing.
 
-精确预览仅对当前单选的活动编辑对象创建独立临时资源，包含 Prefab Stage；不激活禁用对象或跨 Stage 引用，不创建矩形替代预览。预览会话归属于遮罩对象，Inspector 临时销毁或重新登记不清空已有快照、不强制重采样。编辑对象以根 Canvas 的像素矩形（Overlay）或观察摄像机视口作为尺寸依据，避免窗口/菜单上下文中的全局 Screen 尺寸变化误使结果失效；真实宿主和投影变化仍触发检查。取消选择、Stage 变化、禁用、销毁、重载及退出清理。OnValidate 只提交线程安全请求，主线程队列再执行预览与 Graphic 失效操作。临时资源不序列化到场景/Prefab。
+Refresh after layout, list, clipping, edge or source changes, even when reusing a texture reference. Live tracking observes single-target input, transform, dirty notifications, fill and atlas registration when target clipping is off. Rendering and hits may lag together. External texture writes can require an explicit refresh. Lists and target clipping are on demand. Host and projection changes invalidate the old mapping. Close, destruction, superseded requests and lost bindings prevent stale commits. Restore invalid configuration and refresh. Lost active RTs also withdraw hit data and request recovery.
 
-Runtime-created masks must receive serialized package material references through `ConfigureResources`. Instance resources survive in-flight GPU work until completion. The linear RGBA32 screen-region mask uses Point/Clamp sampling, a guard border and a shared downsampling pitch. Two maximum-size GPU/CPU slots cost about 64 MiB. CPU hits read committed bytes only. This P1 run measured a median near 16.4 ms and maximum near 104.76 ms, without a fixed-frame guarantee. A single selected active edit/Prefab object owns its temporary GPU preview across Inspector replacements without forcing resampling. Edit-mode dimensions come from the root Canvas pixel rect or observer viewport, while actual host/projection changes still invalidate. Selection/stage/lifecycle transitions clean resources up.
+### 运行时创建 / Creating a mask at runtime
+
+从 Inspector 添加时，脚本的默认引用提供 `Runtime/PrecisionAlphaExtraction.mat` 和 `Runtime/PrecisionCoverage.mat`。丢失时使用 **Package Resources → Restore Package Resources**。在播放中直接添加组件时，由调用脚本的序列化字段保存这两个资源，使 Player 构建包含相应 Shader。在独立控制器中加入以下代码，将 `host` 设为 Canvas 下无其他 Graphic 的覆盖层。
+
+Adding the component in the Inspector uses the script's default material references. Restore missing references with **Package Resources → Restore Package Resources**. For runtime creation, assign the two package assets to serialized fields on a controller so their shaders are referenced by the build. Pass an empty overlay RectTransform under a Canvas, with no other Graphic.
+
+```csharp
+[UnityEngine.SerializeField] private UnityEngine.Material extraction; // PrecisionAlphaExtraction.mat
+[UnityEngine.SerializeField] private UnityEngine.Material coverage;   // PrecisionCoverage.mat
+
+private F_EasyUIMask.FEasyUIMask CreateMask(UnityEngine.RectTransform host,
+                                             UnityEngine.RectTransform target)
+{
+    var mask = host.gameObject.AddComponent<F_EasyUIMask.FEasyUIMask>();
+    mask.ConfigureResources(extraction, coverage);
+    mask.targetUI = target;
+    mask.invertMask = true;
+    mask.color = new UnityEngine.Color(0, 0, 0, 0.65f);
+    mask.RefreshMask();
+    return mask;
+}
+```
+
+### 投影、预览与成本 / Projection, previews and costs
+
+- 同一显示器内可使用不同父级、Canvas、CanvasScaler 与视口。支持 Overlay，以及明确设置根 Canvas `worldCamera` 的 Camera 和 World Space。旋转、镜像、非等比缩放和透视按当前投影计算。使用稳定的宿主和观察摄像机。跨显示器、摄像机输出到 RT、XR、同时适配多视角、跨摄像机裁剪面均超出支持范围。内部遮罩 RT 和摄像机输出是两件事。
+- 选中单个活动对象可看 Scene、Game 和 Prefab Stage 预览。切换 Inspector 不要求重采样。`OnValidate` 只排队，主线程更新临时资源。预览不激活宿主、跨 Stage 取形或保存临时资源到资产。退出选择、切换阶段、禁用、销毁、重载和退出时清理。普通关闭立即撤销结果，在途资源等回调结束后释放。重载或退出可能等待 GPU。
+- 对每个实例，按所有来源的合并屏幕区域分配线性 RGBA32 纹理，使用 Point、Clamp 和保护边，无 mipmap 或 MSAA。尺寸达到上限时同时放大两轴纹素步长。距离很远的小目标也可能占用很大区域。双槽满 2048² 时，颜色纹理和 CPU 字节共约 64 MiB。模板、临时边缘纹理、Mesh 和驱动开销另计。详见[实测数据](Release.md)。
+- 点击只读当前 CPU 快照。正常刷新使用异步 GPU 回读。没有固定帧延迟或无限精度承诺。优先缩小目标分布和遮罩外框。降低 `maxTextureSize` 后，检查细线、孔洞、末块和 `EffectiveTexelSize`。若设备缺少所需格式、异步回读或 8 位模板支持，请调整目标裁剪或改用矩形组件。忽略目标裁剪时，完全被剔除的 Image 可通过标准 UGUI 网格生成方法重建到私有缓冲，当前仅在所列 Mono 环境验证。
+
+Use one display and a stable host and observer. Overlay, different CanvasScalers and viewports, rotation, mirroring, nonuniform scale and perspective are supported within that scope. Camera and World Space root canvases need an explicit `worldCamera`. Camera output to RT, XR, multiple observers, cross-display projection and clipping-plane crossings are outside scope.
+
+Select one active object for Scene, Game or Prefab Stage preview. A main-thread queue maintains transient resources across Inspector replacements. Leaving the selection, stage or object releases them without activating business objects or persisting temporary assets. In-flight resources survive until their callback. Teardown can wait for the GPU.
+
+Each instance uses the combined projected region with a guard border, linear RGBA32, Point/Clamp, no mipmaps or MSAA and a shared downsampling pitch. Two full 2048² slots use about 64 MiB for color and CPU copies before stencil, effect scratch, mesh and driver costs. Widely separated targets can be expensive. Check narrow features and committed texel size after lowering quality. Clicks read committed CPU data only. Refresh is asynchronous with no fixed latency guarantee. Check device capabilities and `FailureReason`. Target Mask clipping requires an 8-bit stencil. Rebuilding a fully culled Image when target clipping is ignored uses UGUI's mesh generation method on a private buffer, verified only on the Mono configuration listed in [Release](Release.md).
 
 ### P1 组件迁移 / Component migration
 

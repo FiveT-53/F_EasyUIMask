@@ -1,158 +1,104 @@
 # F_Easy UI Mask
 
-[中文](README.md)
+[中文](README.md) · [Behavior and API](Documentation~/Reference.md) · [Verification and costs](Documentation~/Release.md)
 
-Overlay masks for Unity UGUI, designed for onboarding guides, UI highlights and click blocking. Define a rectangular area manually, or let a cutout follow the outline of a UI image.
-
-- **Inverted mask**: keep the target area clear and cover its surroundings to highlight a button or panel.
-- **Forward mask**: cover the target area for a localized overlay.
-- Rectangle areas have Scene editing handles. Both components support runtime target tracking and UI raycast filtering within the mask area.
-
-> This component draws an overlay. It does not automatically clip child UI like Unity's `Mask` or `RectMask2D`.
-
-## Choose a component
+Highlight buttons, cut holes around icons or block selected clicks in Unity UGUI. A single overlay can follow the outlines of several targets. Rendering and raycasts share one committed shape and reuse it while the UI is still.
 
 | Component | Use it for |
 | --- | --- |
-| `FEasyUIRectMask` | A rectangular cutout around a button or panel, or an area with a manually chosen position and size |
-| `FEasyUIMask` | A cutout following one standard Image, including icons with transparent holes, nine-sliced buttons, progress bars and repeating patterns |
+| `FEasyUIMask` | Sprite alpha and mesh contours of standard Simple, Sliced, Filled and Tiled Images, including lists and subtrees |
+| `FEasyUIRectMask` | A lightweight rectangle drawn by hand or fitted to the bounds of a target |
 
-**3.0.0** includes both components. Read [Upgrading from 2.0.0](#upgrading-from-200) before upgrading an existing project, and update code that refers to the old rectangle component.
-
-The development version supports Simple, Sliced, Filled and Tiled. The install link below still points to 3.0.0, which supports Simple.
-
-## Requirements
-
-- Unity 2022.3 LTS; verified on **2022.3.62f3c1**. See [release maintenance](Documentation~/Release.md) for the tested environment and scope.
-- UGUI; the `com.unity.ugui` dependency is installed automatically.
-- Precision requires asynchronous GPU readback support; unsupported devices report an error.
-- Tuanjie and other Unity versions have not been verified.
-
-Tuanjie compatibility testing and adaptation are planned for a future release. The current release does not claim Tuanjie support. Verified Tuanjie versions will be listed in this README and the changelog once testing is complete; no release date is set.
+![Step six highlights a button with a badge, a ring, a 37% sector and a clipped row of tiles using one overlay](Documentation~/Guide.png)
 
 ## Installation
 
-Install Git and check that `git --version` works. Restart Unity Hub and the Editor after installing Git.
+Requires Unity 2022.3 or later. UPM installs `com.unity.ugui`. Precision masks need asynchronous RGBA32 GPU readback. Tested on Unity **2022.3.62f3c1**, Windows x64 Mono, Built-in and D3D11. Other configurations and Tuanjie remain unverified.
 
-Open **Window → Package Manager → ＋ → Add package from git URL** and enter this link to install **3.0.0**:
+- **Development candidate described here.** In **Window → Package Manager → ＋ → Add package from tarball…**, select the candidate `.tgz`. Alternatively, use **Add package from disk…** with `package.json` from a clean copy of the package. This unpublished candidate still reports version 3.0.0. Look for **Interactive Mask Guide** under **Samples**.
+- **Published v3.0.0.** This release includes the rectangle component and precision masking for one Simple Image. To use it, install Git, restart Unity Hub and enter `https://github.com/FiveT-53/F_EasyUIMask.git#v3.0.0` in **Add package from git URL…**.
+- Back up the project before upgrading. Keep a single copy of the plugin to avoid duplicate assemblies in Assets.
 
-```text
-https://github.com/FiveT-53/F_EasyUIMask.git#v3.0.0
-```
+## Cut out a ring in three steps
 
-Wait for compilation to finish. No manual source download or Assets copy is needed.
+Start with a Canvas that has a `GraphicRaycaster`, an `EventSystem` and an input module in the scene. Use a standard `Image` with a ring-shaped Sprite.
 
-Use the pinned release tag above for installation. The `#v2.0.0` tag remains available for the old rectangle version without the precision component; see its [v2.0.0 README](https://github.com/FiveT-53/F_EasyUIMask/blob/v2.0.0/README_en.md) for instructions. The `#unity` and `#tuanjie` installation links are no longer used. See [release maintenance](Documentation~/Release.md) for branch and version history.
+1. Place a separate empty UI object above your targets. Add **F_Easy UI Mask** and stretch its RectTransform over the area to cover. Within the same Canvas, place it after the targets in sibling order.
+2. Drag the ring object into **Target UI**. Keep the default resources, threshold and quality. The source texture can keep Read/Write disabled.
+3. Enable **Invert Mask** and choose a translucent black **Color**, for example with alpha 0.65. Enter Play mode. Preparation starts automatically. Leave **Raycast Target** on and wait for **Ready**. Clicks pass through the solid ring. The overlay catches clicks in its transparent center and around it.
 
-If you previously copied this plugin into your project, back up and remove that copy first to avoid duplicate types or assemblies. To upgrade, add the new release's Git URL in Package Manager; pinned releases do not update automatically.
+Turn **Invert Mask** off to cover and block only the shape. Both modes work inside the overlay's own bounds. When a click passes through, other UI, sorting and raycast settings decide the recipient. The overlay does not clip its children.
 
-## Quick start: highlight a button
+### Run the sample
 
-### Rectangle cutout
+Choose **F_Easy UI Mask → Samples → Interactive Mask Guide → Import** in Package Manager. Open the imported `Guide.unity` and enter Play mode. The scene uses `StandaloneInputModule` and requires the legacy Input Manager or Both. The plugin filters raycasts through UGUI.
 
-1. Create a UI Image under your Canvas, name it `GuideMask`, and stretch its RectTransform over the area you want to cover.
-2. Remove its **Image component** and add **F_Easy UI Rect Mask**. Place `GuideMask` last among the Canvas children so it draws above the target UI.
-3. Set **Color** to a translucent black, for example with an alpha of `0.65`.
-4. Set **Area Select Mode** to `UITarget` and assign the button's RectTransform to **Target UI**.
-5. Enable **Invert Mask** to leave the target clear and darken its surroundings. Enable **Real Time Update** if the target will move.
-6. Enter Play mode. With **Raycast Target** enabled, the cutout passes clicks through while the covered area blocks them.
+Click the ring and its center and check the receiver shown below the board. Use **Next step** to switch targets, open three holes, exclude a child, clip a row and add edge effects. On the last step compare **Fade out** with **Close**. The [sample script](Samples~/Guide/GuideMaskExample.cs) also shows how to guard input while waiting for a new shape.
 
-The Canvas needs a GraphicRaycaster and the scene needs an EventSystem for button interaction. Keep the target button outside the `GuideMask` hierarchy so hiding the mask does not hide the button too.
+### Combine targets and adjust edges
 
-For Screen Space - Camera or World Space, assign the correct camera to the root Canvas of both the mask and the target.
-
-### Define an area manually
-
-Set **Area Select Mode** to `Manual`, then configure **Target Offset** and **Target Size**. Click **Edit Area** in the Inspector to drag the center and edges in Scene view; press Escape to exit editing.
-
-`Target Offset` is relative to the mask's own pivot. After moving a target in Edit mode, select the mask and click **Refresh Preview** to update its preview.
-
-### Follow an icon's outline
-
-1. Create a new UI Image called `GuideMask`. Remove its Image component and add **F_Easy UI Mask**. Set its bounds, hierarchy position and color as above.
-2. Assign the target Image's RectTransform to **Target UI**. Assign a Sprite and set **Image Type** and its associated properties on the standard **Image** component.
-3. Enable **Invert Mask**. Select the mask and wait for **Ready** in the Inspector to see its editor preview. Entering Play mode also prepares the mask automatically.
-4. Enable **Real Time Update** if the target moves, changes Sprite, resizes or animates its fill. With real-time updates off, click **Refresh Preview** in the Editor or call `RefreshMask()` at runtime.
-
-The target is the icon itself; child objects are not combined automatically. If a button has separate background and icon objects, assign the Image you want to highlight.
-
-The contour comes from the UGUI mesh and Sprite transparency. The source texture can be non-readable. Sliced follows the generated border and center, Filled follows the filled portion, and Tiled preserves source sampling and partial edge tiles. Unity may enlarge tiles at high tile counts. RawImage, TMP, split Alpha, custom materials and mesh effects are unsupported. Target tint, CanvasGroup opacity and ancestor clipping are excluded from the contour.
-
-The mask starts drawing and blocking clicks after the first asynchronous result is ready. Rendering and click filtering update together and can lag behind a continuously animating target. An empty fill gives no forward coverage and full inverse coverage inside the mask bounds. See the [behavior reference](Documentation~/Reference.md) for precision and resource costs.
-
-## Common settings
-
-| Setting | Purpose |
+| Goal | Inspector settings |
 | --- | --- |
-| `targetUI` | RectTransform to follow; precision requires a supported Image on that object |
-| `invertMask` | On: cover the outside and leave the inside clear; off: cover the inside |
-| `realTimeUpdate` | Follow target or configuration changes during Play mode |
-| `color` | Overlay color and opacity |
-| `raycastTarget` | Block UI clicks in the covered area; independent of color opacity |
-| `areaSelectMode` (rectangle) | `Manual` for an explicit area; `UITarget` for the target's rectangular bounds |
-| `targetOffset` / `targetSize` (rectangle) | Manual area center offset and dimensions, in mask-local coordinates |
-| `alphaThreshold` (precision) | Pixels at or above this Alpha belong to the target shape; default 0.5 |
-| `maxTextureSize` (precision) | Internal sampling texture size cap; reducing it can save resources for large masks at the cost of a coarser outline |
+| Highlight several controls | Turn on **Use Target List**. Use **Add Target UI** to include the original target or **Add Source** for each new one. Only the list participates. Switch back to restore the single binding |
+| Include a badge extending past a button | Select **Include Children** on the button. A plain RectTransform can also be the root. Each **Exclusions** entry removes a branch from that source only |
+| Follow the visible part of a row | Enable **Apply Clipping** on that source, or **Apply Target Clipping** for a single target. Refresh after scrolling settles |
+| Expand a hole or shrink a hit area | Under **Edges**, positive `margin` expands the shape and negative values shrink it. `strokeWidth` and `feather` affect appearance only. All use screen pixels and default to 0 |
+| Balance detail and memory | Under **Quality**, set `alphaThreshold` (inclusive, default 0.5) and `maxTextureSize` (default 2048). Check the committed texel size. Downsampling can remove narrow gaps and thin lines |
 
-Both masks operate only inside their own RectTransform. The rectangle component's UITarget uses rectangular bounds, which can leave clear corners around a rotated target. Use the precision component when you need the cutout to follow the image outline.
+The mask clips each source as requested, takes the union, applies the margin, selects forward or inverted coverage and draws the stroke and feather. Duplicates and overlaps do not increase opacity. Expand **Last Collection** to review included, duplicate and skipped nodes.
 
-A cutout only means this mask lets the click through; the underlying button still follows its own hit rules. Setting Color Alpha to zero does not stop click blocking. Disable **Raycast Target** when you want the overlay to stop intercepting clicks.
+## Switch targets from a script
 
-## Scripting
-
-This example uses the precision component. Save it as `MaskExample.cs`, attach it to an independent object outside the mask hierarchy, and assign a configured `mask` in the Inspector. Call `ShowFor(target)` to show the guide and `Hide()` to close it.
+Attach `MaskExample.cs` to a separate object outside the overlay hierarchy. Assign a configured `mask`. Call `ShowFor` or `ShowGroup` once layout settles. Pass a descendant of `button` as `badgeToSkip` and the row's Image transform as `row`.
 
 ```csharp
-using UnityEngine;
 using F_EasyUIMask;
+using UnityEngine;
 
-public class MaskExample : MonoBehaviour
+public sealed class MaskExample : MonoBehaviour
 {
     [SerializeField] private FEasyUIMask mask;
 
     public void ShowFor(RectTransform target)
     {
-        if (mask == null || target == null) return;
+        mask.useTargetList = false;
+        mask.applyTargetClipping = false;
         mask.targetUI = target;
         mask.invertMask = true;
         mask.RefreshMask();
     }
 
-    public void Hide()
+    public void ShowGroup(RectTransform button, RectTransform badgeToSkip, RectTransform row)
     {
-        if (mask != null) mask.Close();
+        var source = new MaskSource(button, includeChildren: true);
+        source.exclusions.Add(badgeToSkip);
+        mask.targets.Clear();
+        mask.targets.Add(source);
+        mask.targets.Add(new MaskSource(row, applyClipping: true));
+        mask.useTargetList = true;
+        mask.invertMask = true;
+        mask.RefreshMask();
     }
+
+    public void Hide() => mask.Close();
 }
 ```
 
-For a rectangle mask, change the field type to `FEasyUIRectMask` and set `mask.areaSelectMode = FEasyUIRectMask.AreaSelectMode.UITarget;` inside `ShowFor()`. If you create a precision mask with `AddComponent` at runtime, also supply the package materials through `ConfigureResources()`; see the [behavior reference](Documentation~/Reference.md) for an example.
+- **On demand by default.** First enable prepares the shape. After motion, sprite swaps, fill changes, list changes, clipping or edge edits, call `RefreshMask()` once when layout is stable. Until then a hole can stay at the old position. Select the overlay and click **Refresh Preview** in Edit mode.
+- **Wait for the current request.** The mask does not block input before its first commit or while invalid. A previous snapshot can still be visible during preparation. Check `RequestedRevision` and `CommittedRevision` along with `IsReady`. See the [wait example](Documentation~/Reference.md).
+- **Live tracking.** Use **Real Time Update** on rectangles and on single precision targets with target clipping off. Display and hits can lag behind animation together. Refresh lists, subtrees and target clipping on demand. Avoid explicit requests on every frame.
+- **Fade and close.** `mask.CrossFadeAlpha(0f, 0.35f, true)` reuses the contour. Alpha is independent of `raycastTarget`. `Close()` deactivates the whole overlay object and its children while retaining configuration. `RefreshMask()` can activate the object itself. It leaves inactive parents and disabled components alone.
+- **Runtime creation.** With `AddComponent<FEasyUIMask>()`, pass the two package materials to `ConfigureResources` as shown in the [creation example](Documentation~/Reference.md). Adding the component in the Inspector assigns the defaults automatically.
 
-- With real-time updates disabled, call `RefreshMask()` after changing parameters or moving the target to update rendering and click filtering together.
-- `RefreshMask()` can activate the mask GameObject, but does not activate its parents or enable a disabled component.
-- `Close()` deactivates the entire mask GameObject, including its children. Start the object inactive if it should initially be hidden.
-- A missing target clears the mask's rendering and click blocking. After restoring the reference, real-time mode recovers automatically; otherwise, refresh explicitly.
+## For a rectangular mask
 
-See the [behavior and API reference](Documentation~/Reference.md) for the full API, coordinate and camera restrictions, editor previews and migration from older versions.
+Add **F_Easy UI Rect Mask** to a separate UI object. Set **Area Select Mode** to **UITarget** and assign a target, or choose **Manual** and set **Target Offset** relative to the overlay pivot and **Target Size**. Use **Edit Area** to drag the center and edges in the Scene view. Press Escape to exit. Zero Manual width or height is a valid empty area and covers the entire outer rectangle when inverted. Rotated targets use their bounding rectangle.
 
-## Upgrading from 2.0.0
+## Troubleshooting and upgrades
 
-Back up your project first. The old rectangle component is now named `FEasyUIRectMask`; `FEasyUIMask` is the new precision component.
+- Check the Inspector or `FailureReason`. For missing assets, try **Package Resources → Restore Package Resources**. An empty explicit list, missing reference or unsupported explicit target invalidates the entire result. A disabled but valid Image or an empty fill contributes an empty shape. If all contributions are empty, inversion covers the full outer rectangle.
+- Source Image tint, vertex alpha and CanvasGroup alpha are ignored. RawImage, TMP, custom materials, mesh effects and split alpha are unsupported. Opt-in clipping handles standard Mask and RectMask2D ancestors. Other objects occluding the target are outside its scope.
+- Use the same display for the overlay and targets. Set an explicit camera on each Screen Space - Camera or World Space root Canvas. Camera output to an RT, XR, multiple views and clipping-plane crossings are unsupported.
+- From **3.0.0**, existing precision masks retain their single binding with lists, target clipping and edge effects off. From **2.0.0**, existing rectangle scenes and Prefabs remain rectangles. Change rectangle fields, `GetComponent` calls, inheritance and other type references from `FEasyUIMask` to `FEasyUIRectMask`. See [migration notes](Documentation~/Reference.md).
 
-- Existing rectangle components in scenes and Prefabs remain rectangle masks. They do not become precision masks automatically.
-- Update rectangle consumer code from `FEasyUIMask` to `FEasyUIRectMask`, including fields, `GetComponent` calls and inheritance. Even where code still compiles, check that it refers to the intended component.
-- To use precision, explicitly add a new **F_Easy UI Mask** component and assign its target and settings.
-
-## Troubleshooting
-
-- **Git not found or download failed**: check Git on PATH and network access to GitHub, then restart Hub and the Editor.
-- **Duplicate types or assemblies**: look for another copy under Assets, local packages or embedded packages.
-- **Mask not visible**: check active objects and parents, component enablement, color alpha, target reference and Canvas cameras.
-- **Precision preview not ready** — Read the Inspector message and check that the target is a standard Image with a Sprite. If material references are missing, use **Package Resources → Restore Package Resources**.
-- **Cutout does not follow the target**: enable Real Time Update or call `RefreshMask()` after making changes.
-- **Cannot click inside the cutout**: check the EventSystem, the Canvas GraphicRaycaster and other UI elements in front of the target with Raycast Target enabled.
-
-When reporting a problem, include your editor and plugin versions, reproduction steps and the first complete Console error.
-
-## License
-
-[MIT](LICENSE). See the [CHANGELOG](CHANGELOG.md) for updates and [release maintenance](Documentation~/Release.md) for contributing.
+[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Release maintenance](Documentation~/Release.md)
