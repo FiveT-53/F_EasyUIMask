@@ -3,6 +3,7 @@ using F_EasyUIMask;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 
 [CustomEditor(typeof(FEasyUIMask))]
 public class FEasyUIMaskEditor : Editor
@@ -28,14 +29,21 @@ public class FEasyUIMaskEditor : Editor
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Precision Mask", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(serializedObject.FindProperty("targetUI"), new GUIContent("Target UI"));
+        SerializedProperty targetUI = serializedObject.FindProperty("targetUI");
+        EditorGUILayout.PropertyField(targetUI, new GUIContent("Target UI"));
+        RectTransform targetRect = targetUI.objectReferenceValue as RectTransform;
+        Image image = targetRect == null ? null : targetRect.GetComponent<Image>();
+        if (image != null && image.GetType() == typeof(Image))
+            EditorGUILayout.LabelField("Target Image Type", image.type.ToString());
+        else if (targetRect != null)
+            EditorGUILayout.HelpBox("Target UI must have a standard Image component.", MessageType.Warning);
         EditorGUILayout.PropertyField(serializedObject.FindProperty("invertMask"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("alphaThreshold"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("maxTextureSize"));
-        EditorGUILayout.HelpBox("P1 extracts one standard Simple Image's mesh and texture Alpha. Target tint, "
-            + "CanvasGroup Alpha and ancestor Mask/RectMask2D visibility are ignored. Sliced, Filled, Tiled, split Alpha "
-            + "and custom materials/mesh effects are unsupported.", MessageType.Info);
+        EditorGUILayout.HelpBox("The contour follows one standard Simple, Sliced, Filled or Tiled Image. "
+            + "Set the type and its parameters on the target Image. Target tint, CanvasGroup Alpha and ancestor "
+            + "clipping are excluded from the contour. Split Alpha, custom materials and mesh effects are unsupported.", MessageType.Info);
         EditorGUILayout.LabelField("Quality", "Point sampling; 16–2048 texels per axis");
         EditorGUILayout.HelpBox("Precision is limited by the committed texel size. At 2048², two RGBA32 GPU/CPU "
             + "slots cost about 64 MiB, excluding meshes and driver memory. Async preparation may take several frames.", MessageType.Info);

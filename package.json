@@ -2,7 +2,7 @@
   "name": "com.fivet.feasyuimask",
   "displayName": "F_Easy UI Mask",
   "version": "3.0.0",
-  "description": "UGUI overlay masks: FEasyUIRectMask for manual/target rectangles, and FEasyUIMask for a single Simple Image alpha contour with shared rendering and raycast snapshots.",
+  "description": "UGUI overlay masks: FEasyUIRectMask for manual/target rectangles, and FEasyUIMask for one standard Image alpha contour with shared rendering and raycast snapshots.",
   "keywords": [
     "ui",
     "mask",

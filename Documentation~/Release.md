@@ -1,5 +1,11 @@
 # 发布维护 / Release maintenance
 
+## P2 开发候选 / P2 development candidate
+
+独立源码副本在 Unity **2022.3.62f3c1 (1623fc0bbb97)**、Built-in、Gamma、D3D11、Windows x64 Mono Development Player 上验证了 Simple、Sliced、Filled、Tiled 的画面和 EventSystem，含六次由 StandaloneInputModule 派发的测试点击。候选 Player 301 项、编辑器预览与生命周期 33 项均通过。独立的 v3.0.0 基线 Player 通过 9 项。候选 UPM 与空依赖对照工程都在本机包解析阶段报错，候选包的 UPM 安装及真实鼠标人工验收待执行。
+
+An isolated source-copy project passed 301 candidate Player checks and 33 Editor checks on Unity 2022.3.62f3c1, Built-in, Gamma, and D3D11, using a Windows x64 Mono Development Player. The checks covered standard Image rendering, EventSystem dispatch, preview and script reload. The released 3.0.0 baseline passed nine checks. The local Package Manager failed to resolve both the candidate and an empty control project. Candidate UPM installation and manual mouse testing remain open.
+
 ## 3.0.0 发布与验证范围 / Release and verification scope (2026-11-08)
 
 **3.0.0** 提供矩形组件 `FEasyUIRectMask` 与单个 Simple Image 精确组件 `FEasyUIMask`，发布标签为 `v3.0.0`。本版已完成原 P1 阶段实现及本节所列验证；2026-11-08 用户确认 UPM 安装、构建运行测试无误、功能正常，并授权合并和发布 3.0。`v2.0.0` 保留为旧矩形版，旧类型调用方需按迁移说明更新。下方 2.0/P0 历史记录不能继承为新功能的验收结论。

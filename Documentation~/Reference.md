@@ -2,21 +2,22 @@
 
 [中文入门](../README.md) · [English quick start](../README_en.md)
 
-## 3.0.0 精确组件 FEasyUIMask / Precision component
+## 精确组件 FEasyUIMask / Precision component
 
-本文对应 **3.0.0**，提供 `FEasyUIMask` 精确组件与 `FEasyUIRectMask` 矩形组件。已执行独立源码副本的编译、代表性 Player、精度/资源、迁移和精确预览检查；2026-11-08 用户另确认 UPM 安装、构建运行及功能正常。实际验证范围及反馈来源见 [Release](Release.md)，不扩大到未测平台和用例。矩形组件说明见下方 `FEasyUIRectMask`。
+本文描述当前开发版本。**3.0.0** 发布版的精确组件支持单个标准 Simple Image。当前开发版本增加 Sliced、Filled、Tiled。各版本的验证范围见 [Release](Release.md)。
 
-This reference covers **3.0.0**, with `FEasyUIMask` for precision and `FEasyUIRectMask` for rectangles. Source-copy compilation, representative Player, precision/resource, migration and preview checks were performed. On 2026-11-08, the user also confirmed successful UPM installation, build/run and normal functionality. See [Release](Release.md) for scope and evidence sources.
+This reference covers the development version. The **3.0.0** release supports a single standard Simple Image. The development version adds Sliced, Filled and Tiled. See [Release](Release.md) for the scope verified in each version.
 
 ### 目标与形状 / Target and shape
 
-- `targetUI` 必须是自身带有标准 `UnityEngine.UI.Image` 的 RectTransform，Image 类型必须为 Simple，且 Sprite 存在。不接受派生 Image、自定义材质或 IMeshModifier；Sliced、Filled、Tiled、RawImage、TMP、分离 Alpha、多目标及子节点组合不在 P1 范围内。
+- `targetUI` 必须是自身带有标准 `UnityEngine.UI.Image` 的 RectTransform。Image 类型支持 Simple、Sliced、Filled 和 Tiled，且必须有 Sprite。不接受派生 Image、自定义材质、IMeshModifier、RawImage、TMP、分离 Alpha、多目标或子节点组合。
+- Sliced 跟随 UGUI 实际生成的边框和中心，包括无 Border 时的回退和尺寸不足时的边框调整。Filled 跟随所有标准 Fill Method 和合法 Origin，径向填充遵循方向设置。Tiled 使用原网格的分块或重复 UV，遵循源纹理 Wrap 和 Filter，保留边缘不足一块时的裁切。超过 UGUI 平铺顶点限制时，采用 Unity 调整后的网格。
 - 使用 Canvas 重建后的实际网格与 UV0，保留透视插值，支持旋转、镜像、非等比缩放、Preserve Aspect、Sprite Mesh、凹形和内部孔洞的提取设计。不可读源纹理通过 GPU 采样，无需读取源纹理 CPU 数据。
 - 纹理采样 Alpha >= `alphaThreshold` 定义二值形状。遵循源纹理的采样设置；忽略 Image 颜色、顶点 Alpha 和 CanvasGroup Alpha。更换 Sprite/图集绑定后使用当次实际纹理和 UV。
 - 目标祖先 Mask/RectMask2D 的可见裁剪不参与提取，不能称为完整屏幕最终可见形状。遮罩自身 Shader 保留 UGUI Stencil、矩形裁剪、softness 和 AlphaClip 路径；自身 Stencil、嵌套 Stencil、RectMask2D 与 softness 已有代表性验证，不扩展到任意裁剪组合。视觉 softness 不改变标准 UGUI 祖先射线过滤规则。
 - 正向覆盖形状，反向覆盖外框内形状以外的部分；遮罩外框以外始终无显示和命中。颜色透明度与 `raycastTarget` 独立，洞口放行仅表示本遮罩不拦截，不保证下层收到事件。
 
-Only one standard Simple Image is accepted. The actual rebuilt mesh, UV and sampled texture Alpha define the binary contour, including holes. Tint, vertex/CanvasGroup Alpha and target ancestor visibility clipping are ignored. Source Read/Write is unnecessary. Unsupported inputs invalidate rather than fall back to a rectangle. Representative own Stencil, nested Stencil, RectMask2D and softness paths passed P1 checks; this does not certify arbitrary nesting or custom masks.
+Bind one standard Simple, Sliced, Filled or Tiled Image with an assigned Sprite. The rebuilt mesh, UV and sampled texture Alpha define the binary contour, including holes. Sliced follows UGUI's generated border and center. Filled uses the target's fill method, origin and radial direction. Tiled preserves generated partial tiles, source Wrap and Filter, and UVs outside 0–1. At high tile counts, the contour follows the mesh after UGUI adjusts tile sizes. Source Read/Write is unnecessary. Tint, vertex/CanvasGroup Alpha and target ancestor visibility clipping are excluded. Unsupported inputs invalidate the mask. Representative own Stencil, nested Stencil, RectMask2D and softness paths passed the P1 checks.
 
 ### 公共 API / Public API
 
@@ -29,7 +30,7 @@ Only one standard Simple Image is accepted. The actual rebuilt mesh, UV and samp
 | `maxTextureSize: int` | 2048；有效上限钳制到 16～min(2048, 设备上限) / clamped size cap |
 | `FailureReason: string` | 最近失败原因，只读 / last failure, read-only |
 | `IsReady: bool` | 存在完整已提交快照 / a complete snapshot is committed |
-| `IsPreparing: bool` | 有在途回读，可能同时已就绪 / a readback is in flight |
+| `IsPreparing: bool` | 等待网格重建或异步回读，可能同时已就绪 / mesh rebuild pending or readback in flight |
 | `EffectiveTexelSize: Vector2` | 已提交纹素的屏幕像素尺寸，未就绪为零 / screen pixels per committed texel |
 
 | 方法 / Method | 契约 / Contract |
@@ -47,11 +48,11 @@ Only one standard Simple Image is accepted. The actual rebuilt mesh, UV and samp
 
 宿主 RectTransform、外框、根 Canvas、观察摄像机/viewport/投影/裁剪范围等结构变化触发旧结果清空并重新准备，不继续保留映射失效的快照。代码在结构回调、LateUpdate、Canvas 绘制前和精确射线查询时检查宿主；代表性在途宿主/摄像机变化已通过同帧失效与恢复后画面对照，任意脚本/布局时序尚未穷尽，**当前支持声明限于稳定宿主和观察投影**。
 
-缺少目标、Sprite、正式资源、不支持配置、无效变换或投影：显示和点击均为空，保留宿主与配置，通过 `FailureReason` 和 Inspector/运行时警告暴露错误。禁用目标、全透明图和完全越界是有效空形状：正向空、反向整个外框。无效配置不会反向覆盖整个外框。
+缺少目标、Sprite、正式资源、不支持配置、无效变换或投影时，显示和点击均为空，宿主和配置保留，Inspector 与 `FailureReason` 提供失败原因。禁用目标、全透明图、完全越界、UGUI 生成的空 Filled，以及无 Border 且关闭 Fill Center 的空 Tiled 都是有效空形状。正向无覆盖或命中，反向覆盖整个外框。已验证的 Unity 2022.3.62f3c1 在 `fillAmount < 0.001` 时生成空 Filled 网格。
 
-显式刷新与实时变化请求在 LateUpdate 合并，Canvas 更新期间新增请求保留。实时关闭后不轮询目标层级；字段赋值和纹理内容变化须显式刷新，宿主结构检查仍运行。实时开启时比较必要的实际状态值，订阅网格/材质脏通知与图集注册；同步纹理 updateCount，但外部原生纹理写入等无法检测的内容变更仍应主动刷新。可恢复的资源/网格/回读失败在实时开启时限频重试，修复无效配置后按变化或显式刷新恢复。
+显式刷新与实时变化请求在 LateUpdate 合并，Canvas 更新期间新增请求保留。如果输入在重建期间变化，或 UGUI 因完全裁切跳过了需要更新的网格，遮罩会短暂保留已有快照并有限重试。网格仍无法取得时，结果失效。实时关闭时，目标类型、填充、尺寸、Sprite 或纹理内容的变化需要显式刷新，宿主结构刷新仍生效。实时开启时比较实际输入状态并订阅网格、材质脏通知和图集注册。外部原生纹理写入等无法检测的内容变更仍应主动刷新。填充持续变化期间，画面和点击会一起更新，可能共同落后于目标。
 
-First readiness is empty. Rendering and CPU hits commit together; pending target changes retain the previous complete snapshot. Epochs reject stale identity/lifecycle/error callbacks. Host mapping changes invalidate immediately at the implemented observation points. Representative in-flight host/camera mutations passed same-frame invalidation and recovered rendering checks. Arbitrary script/layout ordering is unverified, so the declared scope still requires a stable host/observer. Disabled, transparent and offscreen targets are valid empty; invalid input clears both outputs even when inverted. Explicit refresh always resamples, including unchanged texture references. Real-time mode combines exact state comparison with dirty/atlas notifications; real-time off does not poll the target hierarchy.
+Rendering and CPU hits begin with the first completed snapshot. Ordinary target changes retain the previous result while preparation runs, so both outputs can lag during a fill animation. Identity and host mapping changes invalidate outdated results. Disabled, transparent and fully out-of-bounds targets and UGUI's empty Filled or borderless Tiled meshes are valid empty shapes. Unity 2022.3.62f3c1 generates an empty Filled mesh below a fill amount of 0.001. Invalid input clears both outputs even when inverted. Canvas rebuilds that skip or change the target mesh are retried a limited number of times. With real-time updates disabled, target changes await explicit refresh or a host structure refresh. Explicit refresh resamples unchanged texture references as well.
 
 ### 资源、精度与延迟 / Resources, precision and delay
 

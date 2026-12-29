@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+- Support Sliced, Filled and Tiled on the bound standard Image. Use the generated mesh for nine-slice borders, fill geometry, repeat UVs and partial tiles.
+- Follow animated fill properties in real-time mode and recognize valid empty fills and borderless tiles with the center disabled.
+- Defer extraction when Canvas callbacks change the input during rebuild. Display and raycasts use the same committed snapshot.
+
 ## [3.0.0] - 2026-11-08
 
 ### Breaking changes

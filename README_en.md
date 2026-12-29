@@ -15,9 +15,11 @@ Overlay masks for Unity UGUI, designed for onboarding guides, UI highlights and 
 | Component | Use it for |
 | --- | --- |
 | `FEasyUIRectMask` | A rectangular cutout around a button or panel, or an area with a manually chosen position and size |
-| `FEasyUIMask` | A cutout following one Simple Image, including circles, stars, concave outlines and transparent holes |
+| `FEasyUIMask` | A cutout following one standard Image, including icons with transparent holes, nine-sliced buttons, progress bars and repeating patterns |
 
 **3.0.0** includes both components. Read [Upgrading from 2.0.0](#upgrading-from-200) before upgrading an existing project, and update code that refers to the old rectangle component.
+
+The development version supports Simple, Sliced, Filled and Tiled. The install link below still points to 3.0.0, which supports Simple.
 
 ## Requirements
 
@@ -68,15 +70,15 @@ Set **Area Select Mode** to `Manual`, then configure **Target Offset** and **Tar
 ### Follow an icon's outline
 
 1. Create a new UI Image called `GuideMask`. Remove its Image component and add **F_Easy UI Mask**. Set its bounds, hierarchy position and color as above.
-2. Assign the RectTransform of the icon's Image object to **Target UI**. It needs a standard **Image**, with **Image Type** set to `Simple` and a Sprite assigned.
+2. Assign the target Image's RectTransform to **Target UI**. Assign a Sprite and set **Image Type** and its associated properties on the standard **Image** component.
 3. Enable **Invert Mask**. Select the mask and wait for **Ready** in the Inspector to see its editor preview. Entering Play mode also prepares the mask automatically.
-4. Enable **Real Time Update** if the icon moves or changes Sprite. With real-time updates off, click **Refresh Preview** in the Editor or call `RefreshMask()` at runtime.
+4. Enable **Real Time Update** if the target moves, changes Sprite, resizes or animates its fill. With real-time updates off, click **Refresh Preview** in the Editor or call `RefreshMask()` at runtime.
 
 The target is the icon itself; child objects are not combined automatically. If a button has separate background and icon objects, assign the Image you want to highlight.
 
-Precision uses the Sprite's transparency without requiring Read/Write on the source texture. It currently supports one standard Simple Image. Sliced, Filled, Tiled, RawImage, TMP, split Alpha, custom materials and mesh effects are not supported. Target tint, CanvasGroup opacity and ancestor Mask/RectMask2D clipping do not affect the extracted outline.
+The contour comes from the UGUI mesh and Sprite transparency. The source texture can be non-readable. Sliced follows the generated border and center, Filled follows the filled portion, and Tiled preserves source sampling and partial edge tiles. Unity may enlarge tiles at high tile counts. RawImage, TMP, split Alpha, custom materials and mesh effects are unsupported. Target tint, CanvasGroup opacity and ancestor clipping are excluded from the contour.
 
-The first result needs asynchronous preparation; until it is ready, the mask neither draws nor blocks clicks. Rendering and click filtering update together. See the [behavior reference](Documentation~/Reference.md) for precision and resource costs.
+The mask starts drawing and blocking clicks after the first asynchronous result is ready. Rendering and click filtering update together and can lag behind a continuously animating target. An empty fill gives no forward coverage and full inverse coverage inside the mask bounds. See the [behavior reference](Documentation~/Reference.md) for precision and resource costs.
 
 ## Common settings
 
@@ -145,7 +147,7 @@ Back up your project first. The old rectangle component is now named `FEasyUIRec
 - **Git not found or download failed**: check Git on PATH and network access to GitHub, then restart Hub and the Editor.
 - **Duplicate types or assemblies**: look for another copy under Assets, local packages or embedded packages.
 - **Mask not visible**: check active objects and parents, component enablement, color alpha, target reference and Canvas cameras.
-- **Precision preview not ready**: read the Inspector message and check for a supported Simple Image target. If material references are missing, use **Package Resources → Restore Package Resources**.
+- **Precision preview not ready** — Read the Inspector message and check that the target is a standard Image with a Sprite. If material references are missing, use **Package Resources → Restore Package Resources**.
 - **Cutout does not follow the target**: enable Real Time Update or call `RefreshMask()` after making changes.
 - **Cannot click inside the cutout**: check the EventSystem, the Canvas GraphicRaycaster and other UI elements in front of the target with Raycast Target enabled.
 

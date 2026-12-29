@@ -15,9 +15,11 @@
 | 组件 | 适合的场景 |
 | --- | --- |
 | `FEasyUIRectMask` | 为按钮或面板留出矩形区域，或手动指定洞口的位置和大小 |
-| `FEasyUIMask` | 沿单个 Simple Image 的轮廓镂空，适合圆形、星形、凹形和带透明孔洞的图标 |
+| `FEasyUIMask` | 沿单个标准 Image 的轮廓镂空，适合带透明孔洞的图标、九宫格按钮、进度条和平铺图案 |
 
 **3.0.0** 提供这两个组件。从 2.0.0 升级时，请先阅读下方的[升级说明](#从-200-升级)，调整原有矩形遮罩的脚本引用。
+
+当前开发版本支持 Simple、Sliced、Filled、Tiled。下方安装链接仍指向只支持 Simple 的 3.0.0。
 
 ## 环境要求
 
@@ -68,15 +70,15 @@ Canvas 需要有 GraphicRaycaster，场景中需要 EventSystem，按钮才能�
 ### 沿图标轮廓镂空
 
 1. 新建一个 UI Image 作为 `GuideMask`，删除 Image 组件后添加 **F_Easy UI Mask**。覆盖范围、层级和颜色按上面的步骤设置。
-2. 将图标 Image 所在对象的 RectTransform 拖到 **Target UI**。图标需要使用标准 **Image**，**Image Type** 为 `Simple`，并已设置 Sprite。
+2. 将目标 Image 所在对象的 RectTransform 拖到 **Target UI**。为目标的标准 **Image** 设置 Sprite，再在目标上配置 **Image Type** 及相应参数。
 3. 勾选 **Invert Mask**。选中遮罩，等待 Inspector 显示 **Ready**，即可在编辑器中查看预览；进入 Play 后同样会自动准备。
-4. 图标需要移动或换图时，开启 **Real Time Update**；关闭实时更新时，编辑器可点击 **Refresh Preview**，运行时调用 `RefreshMask()`。
+4. 目标会移动、换图、改变尺寸或播放填充动画时，开启 **Real Time Update**。关闭实时更新时，编辑器可点击 **Refresh Preview**，运行时调用 `RefreshMask()`。
 
 绑定的是图标自身，不会自动合并它的子节点。如果按钮背景和图标分别在两个对象上，请选择希望突出显示的那个 Image。
 
-精确遮罩按 Sprite 的透明度判断轮廓，无需为源纹理开启 Read/Write。它目前只支持单个标准 Simple Image；Sliced、Filled、Tiled、RawImage、TMP、分离 Alpha、自定义材质及网格效果暂不支持。目标的颜色、CanvasGroup 透明度和父级 Mask/RectMask2D 裁剪也不参与轮廓提取。
+精确遮罩从 UGUI 生成的网格和 Sprite 透明度提取轮廓，源纹理无需开启 Read/Write。Sliced 跟随实际边框和中心，Filled 跟随已填充部分，Tiled 保留源纹理采样及末尾不足一块的裁切。平铺密度过高时，Unity 可能增大单块尺寸。RawImage、TMP、分离 Alpha、自定义材质及网格效果暂不支持。目标颜色、CanvasGroup 透明度和父级裁剪不参与轮廓提取。
 
-第一次准备需要等待异步数据就绪，期间暂不显示或阻挡点击。更新后的显示和点击区域会一起生效。精度与资源开销的详细说明见[行为参考](Documentation~/Reference.md)。
+首次异步数据就绪前，遮罩暂不显示或阻挡点击。显示和点击区域一起更新，持续动画期间可能共同落后于目标。填充为空时，正向遮罩无覆盖，反向遮罩覆盖整个外框。精度与资源开销见[行为参考](Documentation~/Reference.md)。
 
 ## 常用设置
 
@@ -145,7 +147,7 @@ public class MaskExample : MonoBehaviour
 - **找不到 Git 或下载失败**：检查 Git 是否在 PATH 中，以及当前网络能否访问 GitHub；重启 Hub 和编辑器后重试。
 - **类型或程序集重复**：检查 Assets、本地包和嵌入包中是否存在另一份插件。
 - **遮罩不显示**：检查对象及父对象是否激活、组件是否启用、颜色 Alpha 是否大于零，以及目标引用和 Canvas 摄像机是否正确。
-- **精确预览没有就绪**：先看 Inspector 的提示，确认目标为受支持的 Simple Image。材质引用丢失时，点击 **Package Resources → Restore Package Resources** 恢复。
+- **精确预览没有就绪**：先看 Inspector 的提示，确认目标是设置了 Sprite 的标准 Image。材质引用丢失时，点击 **Package Resources → Restore Package Resources**。
 - **洞口不跟随目标**：开启 Real Time Update，或在修改完成后调用 `RefreshMask()`。
 - **洞口内仍无法点击**：检查 EventSystem、Canvas 的 GraphicRaycaster，以及目标前方是否还有其他开启 Raycast Target 的 UI。
 

@@ -98,7 +98,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         if (_state != null && _state.IsDisposed) ReleaseState();
         if (_state == null) { _state = new PrecisionState(this); RequestRefresh(true); }
         _state.CheckHost();
-        if (!_pendingRefresh && !(realTimeUpdate && _state.HasChanges())) return;
+        if (!_pendingRefresh && !_state.NeedsMeshRetry && !(realTimeUpdate && _state.HasChanges())) return;
         bool force = _pendingResample;
         _pendingRefresh = _pendingResample = false;
         _state.Refresh(force);
@@ -259,9 +259,11 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         private RenderTexture output;
         private Image.Type type;
         private RenderMode mode;
-        private bool enabled, invert, aspect, spriteMesh, stereo;
-        private float threshold, near, far, scale, referencePixels, pixelsMultiplier, mipBias;
-        private int limit, display, aniso;
+        private bool enabled, culled, invert, aspect, spriteMesh, stereo, fillCenter, fillClockwise;
+        private float threshold, near, far, scale, pixelsPerUnit, pixelsMultiplier, mipBias, fillAmount;
+        private int limit, display, aniso, fillOrigin;
+        private Image.FillMethod fillMethod;
+        private Rect pixelAdjustedRect;
         private uint textureVersion;
         private FilterMode filter;
         private TextureWrapMode wrapU, wrapV;
@@ -277,11 +279,27 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 coverageShader = owner.coverageTemplate == null ? null : owner.coverageTemplate.shader
             };
             if (image == null) return state;
-            state.enabled = image.isActiveAndEnabled; state.sprite = image.overrideSprite;
+            state.enabled = image.isActiveAndEnabled; state.culled = image.canvasRenderer.cull;
+            state.sprite = image.overrideSprite;
             state.texture = image.mainTexture; state.material = image.material;
             state.transform = image.transform.localToWorldMatrix; state.rect = image.rectTransform.rect;
-            state.type = image.type; state.aspect = image.preserveAspect; state.spriteMesh = image.useSpriteMesh;
-            state.pixelsMultiplier = image.pixelsPerUnitMultiplier;
+            state.type = image.type;
+            state.pixelAdjustedRect = image.GetPixelAdjustedRect();
+            state.aspect = (state.type == Image.Type.Simple || state.type == Image.Type.Filled) && image.preserveAspect;
+            state.spriteMesh = state.type == Image.Type.Simple && image.useSpriteMesh;
+            if (state.type == Image.Type.Sliced || state.type == Image.Type.Tiled)
+            {
+                state.fillCenter = image.fillCenter;
+                state.pixelsPerUnit = image.pixelsPerUnit;
+                state.pixelsMultiplier = image.pixelsPerUnitMultiplier;
+            }
+            if (state.type == Image.Type.Filled)
+            {
+                state.fillMethod = image.fillMethod;
+                state.fillOrigin = image.fillOrigin;
+                state.fillClockwise = state.fillMethod >= Image.FillMethod.Radial90 && image.fillClockwise;
+                state.fillAmount = image.fillAmount;
+            }
             if (state.texture != null)
             {
                 state.textureVersion = state.texture.updateCount;
@@ -293,7 +311,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             state.canvas = canvas == null ? null : canvas.rootCanvas;
             if (state.canvas == null) return state;
             state.mode = state.canvas.renderMode; state.scale = state.canvas.scaleFactor;
-            state.referencePixels = state.canvas.referencePixelsPerUnit; state.display = state.canvas.targetDisplay;
+            state.display = state.canvas.targetDisplay;
             state.camera = state.mode == RenderMode.ScreenSpaceOverlay ? null : state.canvas.worldCamera;
             if (state.camera == null) return state;
             state.view = state.camera.worldToCameraMatrix; state.projection = state.camera.projectionMatrix;
@@ -311,13 +329,25 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 && ReferenceEquals(coverageShader, other.coverageShader) && ReferenceEquals(canvas, other.canvas)
                 && ReferenceEquals(camera, other.camera) && ReferenceEquals(output, other.output)
                 && transform.Equals(other.transform) && view.Equals(other.view) && projection.Equals(other.projection)
-                && rect.Equals(other.rect) && viewport.Equals(other.viewport) && type == other.type && mode == other.mode
-                && enabled == other.enabled && invert == other.invert && aspect == other.aspect && spriteMesh == other.spriteMesh
+                && rect.Equals(other.rect) && pixelAdjustedRect.Equals(other.pixelAdjustedRect)
+                && viewport.Equals(other.viewport) && type == other.type && mode == other.mode
+                && enabled == other.enabled && culled == other.culled && invert == other.invert
+                && aspect == other.aspect && spriteMesh == other.spriteMesh
                 && stereo == other.stereo && threshold.Equals(other.threshold) && near.Equals(other.near) && far.Equals(other.far)
-                && scale.Equals(other.scale) && referencePixels.Equals(other.referencePixels)
+                && scale.Equals(other.scale) && pixelsPerUnit.Equals(other.pixelsPerUnit)
                 && pixelsMultiplier.Equals(other.pixelsMultiplier) && limit == other.limit && display == other.display
+                && fillCenter == other.fillCenter && fillMethod == other.fillMethod && fillOrigin == other.fillOrigin
+                && fillClockwise == other.fillClockwise && fillAmount.Equals(other.fillAmount)
                 && textureVersion == other.textureVersion && filter == other.filter && wrapU == other.wrapU && wrapV == other.wrapV
                 && aniso == other.aniso && mipBias.Equals(other.mipBias);
+        }
+
+        internal bool NeedsGeometryRebuild(InputState previous)
+        {
+            return !pixelAdjustedRect.Equals(previous.pixelAdjustedRect)
+                || !pixelsPerUnit.Equals(previous.pixelsPerUnit) || !ReferenceEquals(texture, previous.texture)
+                || (previous.culled && !culled)
+                || (type == Image.Type.Tiled && (wrapU != previous.wrapU || wrapV != previous.wrapV));
         }
     }
 
@@ -370,6 +400,8 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private static readonly UnityEngine.Profiling.CustomSampler extractionSampler =
             UnityEngine.Profiling.CustomSampler.Create("FEasyUIMask.Precision.ExtractionGPU", true);
+        private static readonly Unity.Profiling.ProfilerMarker copyMeshMarker =
+            new Unity.Profiling.ProfilerMarker("FEasyUIMask.Precision.CopyMesh");
 #endif
         private sealed class Snapshot
         {
@@ -406,6 +438,9 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         private bool resourcesReleased;
         private bool retryRequested;
         private float retryAfter;
+        private const int MaxMeshRetries = 3;
+        private int meshRetries;
+        internal bool NeedsMeshRetry { get; private set; }
 #if UNITY_EDITOR
         private AsyncGPUReadbackRequest editorReadback;
         private bool editorReadbackIssued;
@@ -426,7 +461,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #endif
         internal bool IsReady { get { return active != null; } }
         internal bool IsDisposed { get { return disposed; } }
-        internal bool IsPreparing { get { return pending != null; } }
+        internal bool IsPreparing { get { return pending != null || NeedsMeshRetry; } }
         internal Vector2 EffectiveTexelSize { get { return active == null ? Vector2.zero : new Vector2(active.Region.width / active.Texture.width, active.Region.height / active.Texture.height); } }
         internal Material CoverageMaterial { get { return active == null ? null : active.Coverage; } }
 
@@ -447,6 +482,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             Image next = owner.targetUI == null ? null : owner.targetUI.GetComponent<Image>();
             if (ReferenceEquals(next, observed)) return;
+            if (active != null || pending != null) Revoke();
             if (observed != null)
             {
                 observed.UnregisterDirtyVerticesCallback(OnVerticesDirty);
@@ -459,6 +495,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 observed.RegisterDirtyMaterialCallback(OnVerticesDirty);
             }
             verticesDirty = true;
+            hasInput = false;
         }
         private void OnVerticesDirty() { verticesDirty = true; }
         private void OnAtlasRegistered(UnityEngine.U2D.SpriteAtlas atlas) { verticesDirty = true; }
@@ -484,17 +521,36 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             if (disposed || refreshing) { owner.RequestRefresh(force); return; }
             refreshing = true;
-            ObserveTarget();
-            CheckHost();
             try
             {
+                ObserveTarget();
+                CheckHost();
                 retryRequested = false;
                 string failure;
                 Camera sourceCamera, maskCamera;
-                if (!Validate(out sourceCamera, out maskCamera, out failure)) { Fail(failure); return; }
-                // A different target must never receive a previous target's in-flight result.
-                if (pending != null && pendingIdentity != observed) epoch++;
-                if (pending != null) { owner.RequestRefresh(force); return; }
+                if (pending != null)
+                {
+                    if (!Validate(out sourceCamera, out maskCamera, out failure)) { Fail(failure); return; }
+                    owner.RequestRefresh(force);
+                    return;
+                }
+                bool retryingMesh = NeedsMeshRetry;
+                if (!retryingMesh) meshRetries = 0;
+                NeedsMeshRetry = false;
+                if (CanvasUpdateRegistry.IsRebuildingLayout() || CanvasUpdateRegistry.IsRebuildingGraphics())
+                { DeferMesh("Canvas is still rebuilding the target Image."); return; }
+
+                InputState beforeBuild = InputState.Capture(owner, observed);
+                // Some shape inputs can change without dirtying the Image. Use its
+                // regular UGUI rebuild in those cases and after an interrupted pass.
+                bool queueGeometry = observed != null && observed.isActiveAndEnabled
+                    && (!hasInput || retryingMesh || beforeBuild.NeedsGeometryRebuild(input));
+                if (queueGeometry)
+                {
+                    observed.SetVerticesDirty();
+                    beforeBuild = InputState.Capture(owner, observed);
+                }
+                bool geometryMayBeStale = verticesDirty || queueGeometry;
                 verticesDirty = false;
                 Canvas.ForceUpdateCanvases();
                 if (disposed || !owner.isActiveAndEnabled) return;
@@ -503,20 +559,28 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 if (!Validate(out sourceCamera, out maskCamera, out failure)) { Fail(failure); return; }
                 input = InputState.Capture(owner, observed); hasInput = true;
                 bool empty = !observed.isActiveAndEnabled;
+                // Layout and render callbacks may dirty the Image even after its graphic
+                // rebuild. Let another Canvas pass consume those changes before sampling.
+                if (!empty && (verticesDirty || !beforeBuild.Equals(input)
+                    || (geometryMayBeStale && observed.canvasRenderer.cull)))
+                { DeferMesh("Target Image mesh has not finished rebuilding."); return; }
                 // GetMesh returns the renderer's mesh in 2022.3. Borrow it read-only; never clear or destroy it.
                 Mesh sourceMesh = empty ? null : observed.canvasRenderer.GetMesh();
                 positions.Clear(); uvs.Clear(); indices.Clear();
                 if (sourceMesh != null)
-                {
-                    sourceMesh.GetVertices(positions);
-                    sourceMesh.GetUVs(0, uvs);
-                    if (sourceMesh.subMeshCount > 0) sourceMesh.GetTriangles(indices, 0);
-                }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    using (copyMeshMarker.Auto())
+#endif
+                    {
+                        sourceMesh.GetVertices(positions);
+                        sourceMesh.GetUVs(0, uvs);
+                        if (sourceMesh.subMeshCount > 0) sourceMesh.GetTriangles(indices, 0);
+                    }
                 if (!empty && (positions.Count == 0 || indices.Count == 0))
                 {
-                    if (sourceMesh != null && observed.useSpriteMesh && observed.overrideSprite.triangles.Length == 0)
+                    if (sourceMesh != null && IsExpectedEmptyMesh(observed))
                         empty = true;
-                    else { Fail("Active Image mesh is not ready or has no triangles.", true); return; }
+                    else { DeferMesh("Target Image mesh is missing or has no triangles."); return; }
                 }
                 if (positions.Count != uvs.Count) { Fail("mesh UV0 is missing."); return; }
                 Matrix4x4 sourceProjection = ScreenMatrix(observed.rectTransform, sourceCamera);
@@ -630,6 +694,20 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             }
         }
 
+        private void DeferMesh(string failure)
+        {
+            if (meshRetries++ < MaxMeshRetries) NeedsMeshRetry = true;
+            else Fail(failure);
+        }
+
+        private static bool IsExpectedEmptyMesh(Image image)
+        {
+            // Match UGUI's early exit only after observing an actual rebuilt empty mesh.
+            if (image.type == Image.Type.Filled) return image.fillAmount < 0.001f;
+            if (image.type == Image.Type.Tiled) return !image.fillCenter && !image.hasBorder;
+            return image.type == Image.Type.Simple && image.useSpriteMesh && image.overrideSprite.triangles.Length == 0;
+        }
+
         private static Rect ScreenRegion(Vector2 min, Vector2 max, int limit, out int width, out int height)
         {
             // Quantize bounds and dimensions together. Rounding only the RT size
@@ -656,9 +734,9 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             sourceCamera = maskCamera = null;
             failure = null;
             if (observed == null)
-                failure = "Bind a standard Simple Image on Target UI.";
-            else if (observed.GetType() != typeof(Image) || observed.type != Image.Type.Simple)
-                failure = "Only a standard Simple Image is supported; Sliced, Filled and Tiled are outside P1.";
+                failure = "Bind a standard Image on Target UI.";
+            else if (observed.GetType() != typeof(Image) || observed.type < Image.Type.Simple || observed.type > Image.Type.Filled)
+                failure = "Use a standard Simple, Sliced, Tiled or Filled Image.";
             else if (observed.overrideSprite == null)
                 failure = "target Sprite is missing.";
             else if (observed.overrideSprite.associatedAlphaSplitTexture != null)
@@ -767,6 +845,7 @@ public class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             Revoke();
             input = InputState.Capture(owner, observed); hasInput = true; verticesDirty = false;
+            NeedsMeshRetry = false;
             retryRequested = retry; retryAfter = Time.realtimeSinceStartup + 0.25f;
             owner.ReportFailure(failure, observed);
         }
