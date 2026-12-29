@@ -518,7 +518,10 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             if (disposed || owner == null) return;
             HostState next = HostState.Capture(owner);
-            if (hasHost && !host.Equals(next))
+            // The native surface may disappear independently of this Unity object
+            // (device reset, fullscreen switch). Its CPU half must not keep blocking.
+            if ((hasHost && !host.Equals(next))
+                || (active != null && (active.Texture == null || !active.Texture.IsCreated())))
             {
                 Revoke();
                 owner.RequestRefresh(true);
@@ -539,7 +542,10 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 string failure;
                 Camera maskCamera;
                 int display;
-                if (!Validate(out maskCamera, out display, out failure) || !CollectSources(display, out failure))
+                // A layout driver can legitimately start with a zero-sized source or
+                // host. Gather identities now, validate bounds after the Canvas pass.
+                bool waiting = pending != null;
+                if (!Validate(out maskCamera, out display, out failure, waiting) || !CollectSources(display, out failure, waiting))
                 { Fail(failure); return; }
                 if (pending != null)
                 {
@@ -690,7 +696,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             }
         }
 
-        private bool Validate(out Camera maskCamera, out int display, out string failure)
+        private bool Validate(out Camera maskCamera, out int display, out string failure, bool checkLayout = true)
         {
             maskCamera = null;
             display = 0;
@@ -716,7 +722,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             else if (owner.strokeWidth > 0 && (!IsFinite(owner.strokeColor.r) || !IsFinite(owner.strokeColor.g)
                 || !IsFinite(owner.strokeColor.b) || !IsFinite(owner.strokeColor.a)))
                 failure = "Use a finite stroke color.";
-            else if (!HasInvertibleTransform(owner.rectTransform) || !IsUsableOuter(owner.rectTransform.rect))
+            else if (checkLayout && (!HasInvertibleTransform(owner.rectTransform) || !IsUsableOuter(owner.rectTransform.rect)))
                 failure = "mask outer rectangle is invalid.";
             if (failure != null) return false;
             return TryGetProjection(owner.canvas, out maskCamera, out display, out failure);
@@ -735,7 +741,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 // remain queued. A field assignment with real-time off is not a request.
                 return;
             }
-            if (request.hasError) { slot.Dispose(); Fail("asynchronous readback failed.", true); return; }
+            if (request.hasError || slot.Texture == null || !slot.Texture.IsCreated())
+            { slot.Dispose(); Fail("Asynchronous readback failed or its texture was lost. Refresh after graphics recovery.", true); return; }
             try
             {
                 var data = request.GetData<byte>();

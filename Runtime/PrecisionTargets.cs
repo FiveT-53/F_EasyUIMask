@@ -48,7 +48,7 @@ public partial class FEasyUIMask
 
         internal IReadOnlyList<string> Report { get { return report; } }
 
-        private bool CollectSources(int display, out string failure)
+        private bool CollectSources(int display, out string failure, bool checkLayout = true)
         {
             collected.Clear();
             selected.Clear();
@@ -81,8 +81,8 @@ public partial class FEasyUIMask
             for (int i = 0; i < collected.Count; i++)
             {
                 Source entry = collected[i];
-                if (!ValidateImage(entry.Image, display, out entry.Camera, out failure)
-                    || !CollectStencils(ref entry, display, out failure))
+                if (!ValidateImage(entry.Image, display, out entry.Camera, out failure, checkLayout)
+                    || !CollectStencils(ref entry, display, out failure, checkLayout))
                 {
                     failure = entry.Image.name + " — " + failure;
                     return false;
@@ -203,7 +203,7 @@ public partial class FEasyUIMask
 #endif
         }
 
-        private bool ValidateImage(Image image, int display, out Camera camera, out string failure, bool stencil = false)
+        private bool ValidateImage(Image image, int display, out Camera camera, out string failure, bool checkLayout, bool stencil = false)
         {
             camera = null;
             failure = null;
@@ -219,7 +219,7 @@ public partial class FEasyUIMask
                 failure = "Target texture is missing.";
             else if (image.material != image.defaultMaterial || HasMeshModifiers(image))
                 failure = "Custom materials and mesh effects are unsupported. Use an unmodified Image.";
-            else if (image.isActiveAndEnabled && (!HasInvertibleTransform(image.rectTransform) || !IsUsableOuter(image.rectTransform.rect)))
+            else if (checkLayout && image.isActiveAndEnabled && (!HasInvertibleTransform(image.rectTransform) || !IsUsableOuter(image.rectTransform.rect)))
                 failure = "Target must have an invertible transform and a finite positive rectangle.";
             if (failure != null) return false;
             int sourceDisplay;
@@ -227,7 +227,7 @@ public partial class FEasyUIMask
                 return false;
             if (sourceDisplay != display) { failure = "Cross-display projection is unsupported."; return false; }
             Rect bounds;
-            if (image.isActiveAndEnabled && !ProjectRect(image.rectTransform, camera, ScreenMatrix(image.rectTransform, camera), out bounds))
+            if (checkLayout && image.isActiveAndEnabled && !ProjectRect(image.rectTransform, camera, ScreenMatrix(image.rectTransform, camera), out bounds))
             { failure = "Target crosses the camera clip range or has a degenerate projection."; return false; }
             return true;
         }

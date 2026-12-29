@@ -27,7 +27,7 @@ public partial class FEasyUIMask
             return renderer.hasRectClipping || renderer.cull ? MaskUtilities.GetRectMaskForClippable(image) : null;
         }
 
-        private bool CollectStencils(ref Source source, int display, out string failure)
+        private bool CollectStencils(ref Source source, int display, out string failure, bool checkLayout)
         {
             failure = null;
             Image image = source.Image;
@@ -52,7 +52,7 @@ public partial class FEasyUIMask
                         return false;
                     }
                     Camera camera;
-                    if (!ValidateImage(shape, display, out camera, out failure, true))
+                    if (!ValidateImage(shape, display, out camera, out failure, checkLayout, true))
                     {
                         failure = "Mask " + node.name + " — " + failure;
                         return false;
