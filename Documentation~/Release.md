@@ -1,10 +1,10 @@
 # 发布维护 / Release maintenance
 
-## 未发布的组合遮罩候选 / Unreleased composition candidate
+## 3.1.0 组合遮罩 / Composition masks (2026-12-30)
 
-实测于 2026-12-29。候选 `1e8c4f2` 和性能测试提交 `b3d160d` 的运行时、编辑器和示例相同，保留 3.0.0 的包版本字段。已发布标签 `v3.0.0` 的范围见下节。候选新增能力和默认行为见[行为参考](Reference.md)，安装和运行示例见[入门](../README.md)。
+`v3.1.0` 支持四类标准 Image、多目标和子树、逐来源裁剪及合并轮廓效果。新增行为和默认值见[行为参考](Reference.md)，安装和运行示例见[入门](../README.md)。下列检查于 2026-12-29 至 30 日执行。版本整理只更新包元数据与文档，运行时、编辑器、资源和示例与验收提交 `813fb74`、手测提交 `1e8c4f2` 和性能测试提交 `b3d160d` 一致。
 
-**验证环境**为 Unity **2022.3.62f3c1 (1623fc0bbb97)**，`com.unity.ugui@1.0.0`，Built-in、Gamma、D3D11、Windows x64 Mono、NVIDIA GeForce RTX 3070 Laptop GPU。安装检查从两个独立空工程开始，分别用本机 Git 固定提交和本地 `.tgz` 安装，核对包来源、依赖、程序集、材质与 Shader 引用，导入 Package Manager 示例并重启检查。另将旧版工程从 `bada0da` 经 `3a0957b` 升级至候选，保留旧场景和 Prefab。
+**验证环境**为 Unity **2022.3.62f3c1 (1623fc0bbb97)**，`com.unity.ugui@1.0.0`，Built-in、Gamma、D3D11、Windows x64 Mono、NVIDIA GeForce RTX 3070 Laptop GPU。安装检查从两个独立空工程开始，分别用本机 Git 固定提交和本地 `.tgz` 安装，核对包来源、依赖、程序集、材质与 Shader 引用，导入 Package Manager 示例并重启检查。另将旧版工程从 `bada0da` 经 `3a0957b` 升级到组合遮罩版本，保留旧场景和 Prefab。
 
 | 验证组 / Checks | 通过 / Passed |
 | --- | --- |
@@ -18,13 +18,13 @@
 | README 与 API 参考示例在 Player 中运行 / Documentation examples | 24 |
 | Windows 原生左键点击与实际接收对象 / Native mouse clicks and recipients | 6 |
 
-对照 3.0.0 的 Windows Player 程序集，52 条公开或受保护的元数据记录全部保留，含矩形枚举常量。原 20 份 `.meta` 文件内容和程序集定义未变，候选 32 个资源 GUID 无重复。这些检查覆盖所测类型与夹具，升级时仍应在业务工程副本中复测。
+对照 3.0.0 的 Windows Player 程序集，52 条公开或受保护的元数据记录全部保留，含矩形枚举常量。原 20 份 `.meta` 文件内容和程序集定义未变，3.1.0 的 32 个资源 GUID 无重复。这些检查覆盖所测类型与夹具，升级时仍应在业务工程副本中复测。
 
-The Windows Player assembly retained all 52 baseline public and protected metadata entries checked, including the rectangle enum values. The original 20 metadata files and assembly definitions are unchanged. All 32 candidate asset GUIDs are distinct. Test upgrades in a copy of the consuming project.
+The Windows Player assembly retained all 52 baseline public and protected metadata entries checked, including the rectangle enum values. The original 20 metadata files and assembly definitions are unchanged. All 32 asset GUIDs in 3.1.0 are distinct. Test upgrades in a copy of the consuming project.
 
 旧场景、Prefab、Variant 文件 SHA256 与 3.0.0 基线一致。滚动停稳后改变布局、Sprite、进度及列表再统一刷新。八级嵌套 Mask、超限拒绝与恢复、回读时丢失 Sprite 和排除节点均已复验。综合组中 68 组硬轮廓画面与独立 UGUI 参考对比，在一个有效纹素的轴向容差内通过。78 次同快照 GPU 与 CPU 红通道对照共 12,009,345 纹素，差异 0。软边、描边、边距、淡出和 MSAA 外框半覆盖另测。自动输入使用实际 GraphicRaycaster 和 EventSystem，含 StandaloneInputModule 脚本指针分派。
 
-These checks used the candidate code at `b3d160d` on the configuration above. The version field remains 3.0.0 pending release. Fresh projects installed a pinned local Git revision and a local `.tgz` separately, imported the sample through Package Manager and verified it after restart. The previous release's scene, Prefab and Variant retained identical file hashes through upgrade. In the integration suite, 68 hard-contour comparisons passed within one effective texel per axis against independent UGUI rendering. Seventy-eight comparisons of GPU and CPU red-channel data covered 12,009,345 texels with zero mismatches. Separate tests exercised softness, stroke, margin, fading and partial MSAA coverage. EventSystem checks included scripted StandaloneInputModule dispatch.
+Version 3.1.0 uses the same runtime, editor, assets and sample as the verified build at `813fb74`, the manual test at `1e8c4f2` and the performance run at `b3d160d`. Only package metadata and documentation changed for release. Fresh projects installed a pinned local Git revision and a local `.tgz` separately, imported the sample through Package Manager and verified it after restart. The previous release's scene, Prefab and Variant retained identical file hashes through upgrade. In the integration suite, 68 hard-contour comparisons passed within one effective texel per axis against independent UGUI rendering. Seventy-eight comparisons of GPU and CPU red-channel data covered 12,009,345 texels with zero mismatches. Separate tests exercised softness, stroke, margin, fading and partial MSAA coverage. EventSystem checks included scripted StandaloneInputModule dispatch.
 
 另在 `1e8c4f2` 的非开发版 Player 中用鼠标左键实际点击六处。反向模式下，圆角按钮、圆环透明中心、圆环实体、未填充扇区分别由按钮、遮罩、圆环、遮罩接收。正向模式下，同一按钮位置由遮罩接收，空白处由底板接收。六次都有聚焦状态下的按下记录，且 `OnPointerClick` 当帧均检测到 `Input.GetMouseButtonUp(0)`、鼠标存在及指针编号 −1，未替换输入模块的输入源。测试程序的独立 `Update` 计数器漏记了抬起，原始汇总为 `up=0`。接收判定依据是逐次原生点击事件。
 
@@ -52,9 +52,9 @@ The table reports one run's median and 95th percentile CPU submission and GPU ex
 
 Each case went 120 stable frames without new extraction or readback. Main-thread GC.Alloc recorded zero samples over those frames and 1,000 steady queries per case with a positive control and the input module paused for this measurement. Refresh frames still allocate. Owned resources returned to baseline after 100 cycles. Two full 2048² RTs with D32/S8 used about 96 MiB as reported by Unity, plus 32 MiB of CPU arrays and an estimated 16 MiB of temporary effect storage. Driver peak, staging and mesh memory are additional. The strip test retained 1–8 px features at native pitch and lost detail at 2.02 and 4.10 px per texel. Hits continued to match the sampled output.
 
-**范围限制**包括任意脚本和布局时序、真实设备故障、压缩图集的全部组合、IL2CPP、其他 Unity 版本、团结引擎、其他平台、渲染管线与图形 API。上述结果仅覆盖所列配置。多个来源、滚动裁剪和边缘参数同时动画的连续自动跟随未纳入本候选。
+**范围限制**包括任意脚本和布局时序、真实设备故障、压缩图集的全部组合、IL2CPP、其他 Unity 版本、团结引擎、其他平台、渲染管线与图形 API。上述结果仅覆盖所列配置。多个来源、滚动裁剪和边缘参数同时动画的连续自动跟随未纳入 3.1.0。
 
-The results do not extend to arbitrary layout timing, hardware failures, every compressed-atlas combination, IL2CPP, other Unity versions, Tuanjie, platforms, render pipelines or graphics APIs. Continuous automatic tracking of independently animated groups, scrolling clip chains and changing edge parameters is outside this candidate's scope.
+The results do not extend to arbitrary layout timing, hardware failures, every compressed-atlas combination, IL2CPP, other Unity versions, Tuanjie, platforms, render pipelines or graphics APIs. Continuous automatic tracking of independently animated groups, scrolling clip chains and changing edge parameters is outside the scope of 3.1.0.
 
 ## 3.0.0 发布与验证范围 / Release and verification scope (2026-11-08)
 
@@ -95,9 +95,9 @@ A later intermittent precision-preview report led to stable edit-mode host dimen
 
 ## 单一包 / One package
 
-后续仅维护 `main`，同时维护源码和完整 UPM 包，通过正式版本标签发布。保留所有资源及文件夹的 meta，新增资源首次导入时生成并提交。不要定期删除或重建 GUID。旧版本由 `v1.0.0*` 标签及对应 GitHub Release 保留；旧开发快照由附注标签 `archive/unity-final`、`archive/tuanjie-final` 保留，非正式发行版本。`unity`、`tuanjie` 分支已删除，`#unity`、`#tuanjie` 安装链接停止使用。当前双组件版使用 `#v3.0.0`，`#v2.0.0` 仅用于旧矩形版。
+后续仅维护 `main`，同时维护源码和完整 UPM 包，通过正式版本标签发布。保留所有资源及文件夹的 meta，新增资源首次导入时生成并提交。不要定期删除或重建 GUID。旧版本由 `v1.0.0*` 标签及对应 GitHub Release 保留；旧开发快照由附注标签 `archive/unity-final`、`archive/tuanjie-final` 保留，非正式发行版本。`unity`、`tuanjie` 分支已删除，`#unity`、`#tuanjie` 安装链接停止使用。组合遮罩使用 `#v3.1.0`，`#v3.0.0` 保留单个 Simple Image 精确遮罩，`#v2.0.0` 仅用于旧矩形版。
 
-Maintain only `main`, whose repository root is the complete UPM package, and publish through official version tags. Commit metadata with assets and preserve GUIDs. The `v1.0.0*` tags and their GitHub Releases preserve old versions; the annotated `archive/unity-final` and `archive/tuanjie-final` tags preserve development snapshots, not official releases. The `unity` and `tuanjie` branches have been deleted. Stop using `#unity` and `#tuanjie` installation URLs. Install the two-component release with `#v3.0.0`; `#v2.0.0` installs only the old rectangle version.
+Maintain only `main`, whose repository root is the complete UPM package, and publish through official version tags. Commit metadata with assets and preserve GUIDs. The `v1.0.0*` tags and their GitHub Releases preserve old versions; the annotated `archive/unity-final` and `archive/tuanjie-final` tags preserve development snapshots, not official releases. The `unity` and `tuanjie` branches have been deleted. Stop using `#unity` and `#tuanjie` installation URLs. Use `#v3.1.0` for composition masks, `#v3.0.0` for the earlier single Simple Image precision mask, or `#v2.0.0` for the original rectangle-only version.
 
 ## 发布步骤 / Release steps
 
@@ -106,7 +106,7 @@ Maintain only `main`, whose repository root is the complete UPM package, and pub
 3. 在声明支持的编辑器中验证编译、运行时、Inspector/Prefab 和失败恢复；不要宣称尚未验证的引擎兼容。
 4. 提交并推送 main。用没有 Assets/本地/嵌入插件副本的新工程，通过远端 HTTPS Git URL 安装。
 5. 检查 packages-lock.json 中 source=git、URL 和提交哈希；验证依赖、组件、Inspector、重启后导入和代表功能。
-6. 验证通过后在该提交创建不可变版本标签（如 v3.0.0，与 package.json 一致），推送标签，README 提供固定版本安装链接。不要移动已发布标签。
+6. 验证通过后在该提交创建不可变版本标签（如 v3.1.0，与 package.json 一致），推送标签，README 提供固定版本安装链接。不要移动已发布标签。
 7. 用户更新分支包时重新添加同一 Git URL；固定标签用户主动切换新标签。不要要求用户清空整个 Library/锁文件。
 
 PackageCache 是安装结果，不是源码修改位置。UPM Git 安装需要 Git 和网络，但不需要用户手动下载本包。团结必须用实际团结编辑器验证后再加入支持矩阵。

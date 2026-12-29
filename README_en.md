@@ -15,8 +15,14 @@ Highlight buttons, cut holes around icons or block selected clicks in Unity UGUI
 
 Requires Unity 2022.3 or later. UPM installs `com.unity.ugui`. Precision masks need asynchronous RGBA32 GPU readback. Tested on Unity **2022.3.62f3c1**, Windows x64 Mono, Built-in and D3D11. Other configurations and Tuanjie remain unverified.
 
-- **Development candidate described here.** In **Window → Package Manager → ＋ → Add package from tarball…**, select the candidate `.tgz`. Alternatively, use **Add package from disk…** with `package.json` from a clean copy of the package. This unpublished candidate still reports version 3.0.0. Look for **Interactive Mask Guide** under **Samples**.
-- **Published v3.0.0.** This release includes the rectangle component and precision masking for one Simple Image. To use it, install Git, restart Unity Hub and enter `https://github.com/FiveT-53/F_EasyUIMask.git#v3.0.0` in **Add package from git URL…**.
+To install **3.1.0** with Git, paste the following URL into **Window → Package Manager → ＋ → Add package from git URL…**. If you just installed Git, restart Unity Hub first.
+
+```text
+https://github.com/FiveT-53/F_EasyUIMask.git#v3.1.0
+```
+
+- **Local installation.** Use **Add package from tarball…** with a `.tgz` archive or **Add package from disk…** with `package.json` from a clean copy of the package.
+- **Upgrading.** If your project is pinned to `#v3.0.0`, use the new URL above. Look for **Interactive Mask Guide** under **Samples** after installation.
 - Back up the project before upgrading. Keep a single copy of the plugin to avoid duplicate assemblies in Assets.
 
 ## Cut out a ring in three steps

@@ -1,7 +1,7 @@
 {
   "name": "com.fivet.feasyuimask",
   "displayName": "F_Easy UI Mask",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "UGUI overlays for manual or target rectangles and the combined alpha contours of standard Images. Supports optional parent clipping, margins, strokes and feathering. Rendering and raycasts share one committed shape.",
   "keywords": [
     "ui",
@@ -30,6 +30,6 @@
   ],
   "unity": "2022.3",
   "license": "MIT",
-  "documentationUrl": "https://github.com/FiveT-53/F_EasyUIMask/blob/v3.0.0/README.md",
-  "changelogUrl": "https://github.com/FiveT-53/F_EasyUIMask/blob/v3.0.0/CHANGELOG.md"
+  "documentationUrl": "https://github.com/FiveT-53/F_EasyUIMask/blob/v3.1.0/README.md",
+  "changelogUrl": "https://github.com/FiveT-53/F_EasyUIMask/blob/v3.1.0/CHANGELOG.md"
 }

@@ -15,8 +15,14 @@
 
 最低 Unity 2022.3。UPM 会安装 `com.unity.ugui`。精确组件需要支持异步 RGBA32 GPU 回读。已在 Unity **2022.3.62f3c1**、Windows x64 Mono、Built-in、D3D11 验证，其他环境和团结引擎待验证。
 
-- **本文对应的开发候选**在 **Window → Package Manager → ＋ → Add package from tarball…** 选择候选 `.tgz`。也可用 **Add package from disk…** 选择干净包目录的 `package.json`。候选尚未发布，版本字段仍为 3.0.0。可通过 **Samples** 中的 **Interactive Mask Guide** 识别。
-- **已发布的 v3.0.0** 提供矩形组件及单个 Simple Image 精确遮罩。需要这一版时，安装 Git 并重启 Hub，在 **Add package from git URL…** 使用 `https://github.com/FiveT-53/F_EasyUIMask.git#v3.0.0`。
+通过 Git 安装 **3.1.0** 时，在 **Window → Package Manager → ＋ → Add package from git URL…** 中粘贴以下地址。如果刚安装 Git，请先重启 Unity Hub。
+
+```text
+https://github.com/FiveT-53/F_EasyUIMask.git#v3.1.0
+```
+
+- **本地安装**可在 **Add package from tarball…** 选择 `.tgz`，或在 **Add package from disk…** 选择干净包目录的 `package.json`。
+- **升级**时，固定到 `#v3.0.0` 的项目需要改用上面的新地址。安装后可在 **Samples** 中找到 **Interactive Mask Guide**。
 - 升级前备份工程。同一工程只保留一份插件，避免与 Assets 中的旧副本重复。
 
 ## 三步为圆环图标开洞

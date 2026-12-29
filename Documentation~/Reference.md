@@ -4,9 +4,9 @@
 
 ## 精确组件 FEasyUIMask / Precision component
 
-当前开发候选使用 `F_EasyUIMask` 命名空间，运行时程序集为 `FEasyUIMask`，编辑器程序集为 `FEasyUIMask.Editor`。`v3.0.0` 标签只支持单个 Simple Image。旧 3.0.0 实例仍使用 `targetUI`，新增列表、目标裁剪和边缘效果均默认关闭。验证范围见 [Release](Release.md)。
+3.1.0 沿用 `F_EasyUIMask` 命名空间，运行时程序集为 `FEasyUIMask`，编辑器程序集为 `FEasyUIMask.Editor`。精确遮罩从 3.0.0 的单个 Simple Image 扩展到四类标准 Image 及其组合。旧实例仍使用 `targetUI`，新增列表、目标裁剪和边缘效果均默认关闭。验证范围见 [Release](Release.md)。
 
-The candidate keeps the `F_EasyUIMask` namespace and the `FEasyUIMask` and `FEasyUIMask.Editor` assemblies. The published `v3.0.0` tag supports one Simple Image. Upgraded instances keep their single target. Lists, target clipping and edge effects default to off.
+Version 3.1.0 keeps the `F_EasyUIMask` namespace and the `FEasyUIMask` and `FEasyUIMask.Editor` assemblies. Precision masking expands from one Simple Image in 3.0.0 to all four standard Image types and combinations of them. Upgraded instances keep their single target. Lists, target clipping and edge effects default to off.
 
 ### 绑定来源 / Selecting sources
 
