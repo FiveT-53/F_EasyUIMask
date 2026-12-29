@@ -11,13 +11,15 @@ public sealed class MaskSource
 {
     public RectTransform target;
     public bool includeChildren;
+    public bool applyClipping;
     public List<RectTransform> exclusions = new List<RectTransform>();
 
     public MaskSource() { }
-    public MaskSource(RectTransform target, bool includeChildren = false)
+    public MaskSource(RectTransform target, bool includeChildren = false, bool applyClipping = false)
     {
         this.target = target;
         this.includeChildren = includeChildren;
+        this.applyClipping = applyClipping;
     }
 }
 
@@ -29,11 +31,14 @@ public partial class FEasyUIMask
         {
             internal Image Image;
             internal Camera Camera;
+            internal bool Clip;
+            internal int StencilStart, StencilCount;
         }
 
         private List<Source> sources = new List<Source>();
         private List<Source> collected = new List<Source>();
         private readonly HashSet<Image> selected = new HashSet<Image>();
+        private readonly HashSet<Image> selectedClipped = new HashSet<Image>();
         private readonly HashSet<Transform> excluded = new HashSet<Transform>();
         private readonly Stack<Transform> traversal = new Stack<Transform>();
         private readonly List<string> report = new List<string>();
@@ -46,6 +51,8 @@ public partial class FEasyUIMask
         {
             collected.Clear();
             selected.Clear();
+            selectedClipped.Clear();
+            stencils.Clear();
             report.Clear();
             failure = null;
             if (!owner.useTargetList)
@@ -55,7 +62,7 @@ public partial class FEasyUIMask
                     failure = "Bind a standard Image with a Sprite to Target UI.";
                     return false;
                 }
-                collected.Add(new Source { Image = observed });
+                collected.Add(new Source { Image = observed, Clip = owner.applyTargetClipping });
             }
             else
             {
@@ -73,7 +80,8 @@ public partial class FEasyUIMask
             for (int i = 0; i < collected.Count; i++)
             {
                 Source entry = collected[i];
-                if (!ValidateImage(entry.Image, display, out entry.Camera, out failure))
+                if (!ValidateImage(entry.Image, display, out entry.Camera, out failure)
+                    || !CollectStencils(ref entry, display, out failure))
                 {
                     failure = entry.Image.name + " — " + failure;
                     return false;
@@ -83,7 +91,7 @@ public partial class FEasyUIMask
 
             bool changed = listMode != owner.useTargetList || sources.Count != collected.Count;
             for (int i = 0; !changed && i < sources.Count; i++)
-                changed = !ReferenceEquals(sources[i].Image, collected[i].Image);
+                changed = !ReferenceEquals(sources[i].Image, collected[i].Image) || sources[i].Clip != collected[i].Clip;
             if (changed && (active != null || pending != null)) Revoke();
             listMode = owner.useTargetList;
             List<Source> previous = sources;
@@ -116,7 +124,7 @@ public partial class FEasyUIMask
                     failure = label + " — assign a standard Image or enable Include Children for a container.";
                     return false;
                 }
-                Select(image, label);
+                Select(image, label, entry.applyClipping);
                 return true;
             }
 
@@ -155,7 +163,7 @@ public partial class FEasyUIMask
                 else if (graphic.GetType() != typeof(Image))
                     report.Add(name + " — skipped " + graphic.GetType().Name + " (only standard Images are collected)");
                 else
-                    Select((Image)graphic, name);
+                    Select((Image)graphic, name, entry.applyClipping);
 
                 // A sorting Canvas changes the clip chain, not membership of this subtree.
                 for (int i = current.childCount - 1; i >= 0; i--)
@@ -170,15 +178,16 @@ public partial class FEasyUIMask
                 || node.GetComponent<FEasyUIMaskTargetArea>() != null;
         }
 
-        private void Select(Image image, string name)
+        private void Select(Image image, string name, bool clip)
         {
-            if (!selected.Add(image))
+            if (!(clip ? selectedClipped : selected).Add(image))
             {
                 report.Add(name + " — duplicate");
                 return;
             }
-            collected.Add(new Source { Image = image });
-            report.Add(name + (image.isActiveAndEnabled ? " — " + image.type : " — disabled, empty"));
+            collected.Add(new Source { Image = image, Clip = clip });
+            report.Add(name + (image.isActiveAndEnabled ? " — " + image.type : " — disabled, empty")
+                + (clip ? " (with clipping)" : ""));
         }
 
         private bool IsInSameWorld(RectTransform target)
@@ -193,7 +202,7 @@ public partial class FEasyUIMask
 #endif
         }
 
-        private bool ValidateImage(Image image, int display, out Camera camera, out string failure)
+        private bool ValidateImage(Image image, int display, out Camera camera, out string failure, bool stencil = false)
         {
             camera = null;
             failure = null;
@@ -201,9 +210,9 @@ public partial class FEasyUIMask
                 failure = "Target and mask must be loaded objects in the same playing world and editor stage.";
             else if (image.GetType() != typeof(Image) || image.type < Image.Type.Simple || image.type > Image.Type.Filled)
                 failure = "Use a standard Simple, Sliced, Tiled or Filled Image.";
-            else if (image.overrideSprite == null)
+            else if (!stencil && image.overrideSprite == null)
                 failure = "Target Sprite is missing. Assign a Sprite to the Image.";
-            else if (image.overrideSprite.associatedAlphaSplitTexture != null)
+            else if (image.overrideSprite != null && image.overrideSprite.associatedAlphaSplitTexture != null)
                 failure = "Split Alpha is unsupported. Use a texture with an integrated alpha channel.";
             else if (image.mainTexture == null)
                 failure = "Target texture is missing.";
@@ -242,11 +251,12 @@ public partial class FEasyUIMask
         private bool RebuildSources(bool retry)
         {
             beforeLayout.Clear();
-            for (int i = 0; i < sources.Count; i++)
+            for (int i = 0; i < sources.Count + stencils.Count; i++)
             {
-                Image image = sources[i].Image;
+                Image image = i < sources.Count ? sources[i].Image : stencils[i - sources.Count];
+                if (beforeLayout.ContainsKey(image)) continue;
                 InputState state = InputState.Capture(owner, image);
-                if (image.isActiveAndEnabled && (listMode || !hasInput || retry || state.NeedsGeometryRebuild(input)))
+                if (image.isActiveAndEnabled && (listMode || owner.applyTargetClipping || !hasInput || retry || state.NeedsGeometryRebuild(input)))
                     image.SetVerticesDirty();
                 beforeLayout[image] = state;
             }
@@ -260,13 +270,13 @@ public partial class FEasyUIMask
 
         private bool MeshesReady()
         {
-            for (int i = 0; i < sources.Count; i++)
+            for (int i = 0; i < sources.Count + stencils.Count; i++)
             {
-                Image image = sources[i].Image;
+                Image image = i < sources.Count ? sources[i].Image : stencils[i - sources.Count];
                 if (!image.isActiveAndEnabled) continue;
                 InputState before;
                 if (!beforeLayout.TryGetValue(image, out before) || !before.Equals(InputState.Capture(owner, image))
-                    || verticesDirty || image.canvasRenderer.cull)
+                    || verticesDirty || (image.canvasRenderer.cull && RectClipper(image) == null))
                 {
                     DeferMesh(image.name + " — target mesh has not finished rebuilding.");
                     return false;

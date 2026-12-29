@@ -45,7 +45,14 @@ public class FEasyUIMaskEditor : Editor
             EditorGUILayout.HelpBox("Refresh after layout, scrolling or list changes. Each exclusion removes a branch only from its own source.", MessageType.Info);
         }
         else
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
+        {
+            SerializedProperty clipping = serializedObject.FindProperty("applyTargetClipping");
+            EditorGUILayout.PropertyField(clipping);
+            if (clipping.boolValue)
+                EditorGUILayout.HelpBox("Refresh after the target or its Mask / RectMask2D ancestors change.", MessageType.Info);
+            else
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
+        }
 
         showQuality = EditorGUILayout.Foldout(showQuality, "Quality", true);
         if (showQuality)
@@ -58,7 +65,7 @@ public class FEasyUIMaskEditor : Editor
         showGraphic = EditorGUILayout.Foldout(showGraphic, "Graphic", true);
         if (showGraphic)
             DrawPropertiesExcluding(serializedObject, "m_Script", "m_Material", "m_Color", "m_RaycastTarget", "targetUI",
-                "useTargetList", "targets", "realTimeUpdate", "invertMask", "alphaThreshold", "maxTextureSize",
+                "useTargetList", "targets", "applyTargetClipping", "realTimeUpdate", "invertMask", "alphaThreshold", "maxTextureSize",
                 "extractionTemplate", "coverageTemplate");
 
         if (mask.IsReady)
@@ -101,6 +108,7 @@ public class FEasyUIMaskEditor : Editor
                 }
                 SerializedProperty children = item.FindPropertyRelative("includeChildren");
                 EditorGUILayout.PropertyField(children);
+                EditorGUILayout.PropertyField(item.FindPropertyRelative("applyClipping"));
                 if (children.boolValue)
                     EditorGUILayout.PropertyField(item.FindPropertyRelative("exclusions"), true);
             }
@@ -126,6 +134,7 @@ public class FEasyUIMaskEditor : Editor
         SerializedProperty item = list.GetArrayElementAtIndex(index);
         item.FindPropertyRelative("target").objectReferenceValue = target;
         item.FindPropertyRelative("includeChildren").boolValue = false;
+        item.FindPropertyRelative("applyClipping").boolValue = false;
         item.FindPropertyRelative("exclusions").ClearArray();
     }
 

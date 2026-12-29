@@ -11,6 +11,7 @@ namespace F_EasyUIMask
 public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 {
     public RectTransform targetUI;
+    public bool applyTargetClipping;
     public bool useTargetList;
     public List<MaskSource> targets = new List<MaskSource>();
     public bool realTimeUpdate;
@@ -105,7 +106,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         if (_state != null && _state.IsDisposed) ReleaseState();
         if (_state == null) { _state = new PrecisionState(this); RequestRefresh(true); }
         _state.CheckHost();
-        if (!_pendingRefresh && !_state.NeedsMeshRetry && !(realTimeUpdate && !useTargetList && _state.HasChanges())) return;
+        if (!_pendingRefresh && !_state.NeedsMeshRetry
+            && !(realTimeUpdate && !useTargetList && !applyTargetClipping && _state.HasChanges())) return;
         bool force = _pendingResample;
         _pendingRefresh = _pendingResample = false;
         _state.Refresh(force);
@@ -577,10 +579,11 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 slot.Outer = outer; slot.Region = region; slot.ScreenFromLocal = maskProjection;
                 slot.Invert = owner.invertMask; slot.Version = ++version;
                 slot.Frame = Time.frameCount; slot.StartTime = Time.realtimeSinceStartup;
-                if (slot.Texture == null || slot.Texture.width != width || slot.Texture.height != height)
+                if (slot.Texture == null || slot.Texture.width != width || slot.Texture.height != height
+                    || (slot.Texture.depth != 0) != needsStencil || !slot.Texture.IsCreated())
                 {
                     slot.Dispose();
-                    slot.Texture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+                    slot.Texture = new RenderTexture(width, height, needsStencil ? 24 : 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
                     { name = "FEasyUIMask precision alpha", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
                         antiAliasing = 1, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                     if (!slot.Texture.Create()) { Fail("RGBA32 RenderTexture creation failed.", true); pending = null; slot.Dispose(); return; }
@@ -591,7 +594,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 if (extraction == null) extraction = new Material(owner.extractionTemplate) { hideFlags = HideFlags.HideAndDontSave };
                 extraction.shader = owner.extractionTemplate.shader;
                 extraction.CopyPropertiesFromMaterial(owner.extractionTemplate);
-                extraction.SetFloat("_Threshold", owner.alphaThreshold);
+                extraction.SetInt("_MaskDepth", 0);
                 int requestEpoch = epoch;
                 using (var command = new CommandBuffer { name = "FEasyUIMask precision extract" })
                 {
@@ -600,7 +603,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #endif
                     command.SetRenderTarget(slot.Texture);
                     command.ClearRenderTarget(false, true, Color.clear);
-                    DrawSources(command);
+                    DrawSources(command, region.width / width);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     command.EndSample(extractionSampler);
 #endif
@@ -654,7 +657,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             // Match UGUI's early exit only after observing an actual rebuilt empty mesh.
             if (image.type == Image.Type.Filled) return image.fillAmount < 0.001f;
             if (image.type == Image.Type.Tiled) return !image.fillCenter && !image.hasBorder;
-            return image.type == Image.Type.Simple && image.useSpriteMesh && image.overrideSprite.triangles.Length == 0;
+            return image.type == Image.Type.Simple && image.useSpriteMesh && image.overrideSprite != null
+                && image.overrideSprite.triangles.Length == 0;
         }
 
         private static Rect ScreenRegion(Vector2 min, Vector2 max, int limit, out int width, out int height)
@@ -874,6 +878,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             if (resourcesReleased) return;
             resourcesReleased = true;
             if (projectedMesh != null) DestroyOwned(projectedMesh);
+            ReleaseClipResources();
             if (extraction != null) { DestroyOwned(extraction); extraction = null; }
             UnregisterReload();
         }

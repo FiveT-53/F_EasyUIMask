@@ -16,35 +16,33 @@ public partial class FEasyUIMask
             internal int BaseVertex, FirstIndex, IndexCount;
             internal Texture Texture;
             internal Vector2 Min, Max;
+            internal Vector4 ClipRect, Softness;
+            internal int Depth;
+            internal float Alpha;
+            internal bool IsStencil, HasRect;
         }
 
         private readonly List<Part> parts = new List<Part>();
         private readonly List<Vector2> projectedUVs = new List<Vector2>();
+        private readonly List<Vector2> clipPositions = new List<Vector2>();
         private readonly List<int> triangles = new List<int>();
         private readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
 
         private bool PrepareGeometry(Rect outer, out Rect region, out int width, out int height)
         {
             parts.Clear();
+            needsStencil = false;
+            stencilParts.Clear();
             projected.Clear();
             projectedUVs.Clear();
+            clipPositions.Clear();
             triangles.Clear();
             Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
             region = new Rect(0, 0, 1, 1);
             width = height = 1;
             for (int i = 0; i < sources.Count; i++)
             {
-                Source source = sources[i];
-                if (!source.Image.isActiveAndEnabled) continue;
-                Part part;
-                if (!ProjectImage(source.Image, source.Camera, out part)) return false;
-                if (part.IndexCount == 0) continue;
-                Vector2 start = Vector2.Max(part.Min, outer.min);
-                Vector2 end = Vector2.Min(part.Max, outer.max);
-                if (start.x >= end.x || start.y >= end.y) continue;
-                parts.Add(part);
-                min = Vector2.Min(min, start);
-                max = Vector2.Max(max, end);
+                if (!AppendSource(sources[i], outer, ref min, ref max)) return false;
             }
             if (parts.Count == 0) return true;
             int limit = Mathf.Clamp(owner.maxTextureSize, 16, Mathf.Min(2048, SystemInfo.maxTextureSize));
@@ -60,6 +58,11 @@ public partial class FEasyUIMask
             }
             projectedMesh.SetVertices(projected);
             projectedMesh.SetUVs(0, projectedUVs);
+            if (clipPositions.Count != 0)
+            {
+                while (clipPositions.Count < projected.Count) clipPositions.Add(Vector2.zero);
+                projectedMesh.SetUVs(1, clipPositions);
+            }
             projectedMesh.subMeshCount = parts.Count;
             for (int i = 0; i < parts.Count; i++)
             {
@@ -69,15 +72,16 @@ public partial class FEasyUIMask
             return true;
         }
 
-        private bool ProjectImage(Image image, Camera camera, out Part part)
+        private bool ProjectImage(Image image, Camera camera, bool clip, out Part part)
         {
             part = new Part
             {
                 BaseVertex = projected.Count, FirstIndex = triangles.Count, Texture = image.mainTexture,
                 Min = Vector2.positiveInfinity, Max = Vector2.negativeInfinity
             };
+            if (clip && !ResolveClip(image, ref part)) return true;
             // CanvasRenderer owns its mesh. Read it only after the UGUI rebuild.
-            Mesh mesh = image.canvasRenderer.GetMesh();
+            Mesh mesh = image.canvasRenderer.cull ? UnclippedMesh(image) : image.canvasRenderer.GetMesh();
             positions.Clear(); uvs.Clear(); indices.Clear();
             if (mesh != null)
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -97,6 +101,13 @@ public partial class FEasyUIMask
             if (positions.Count != uvs.Count) { Fail(image.name + " — mesh UV0 is missing."); return false; }
 
             Matrix4x4 projection = ScreenMatrix(image.rectTransform, camera);
+            if (part.HasRect)
+            {
+                Matrix4x4 toCanvas = image.canvas.rootCanvas.transform.worldToLocalMatrix * image.transform.localToWorldMatrix;
+                while (clipPositions.Count < projected.Count) clipPositions.Add(Vector2.zero);
+                for (int i = 0; i < positions.Count; i++)
+                    clipPositions.Add(toCanvas.MultiplyPoint3x4(positions[i]));
+            }
             for (int i = 0; i < positions.Count; i++)
             {
                 Vector3 p = positions[i];
@@ -117,12 +128,22 @@ public partial class FEasyUIMask
             return true;
         }
 
-        private void DrawSources(CommandBuffer command)
+        private void DrawSources(CommandBuffer command, float pitch)
         {
             for (int i = 0; i < parts.Count; i++)
             {
-                properties.SetTexture("_MainTex", parts[i].Texture);
-                command.DrawMesh(projectedMesh, Matrix4x4.identity, extraction, i, 0, properties);
+                Part part = parts[i];
+                if (part.IsStencil && part.Depth == 0)
+                    command.ClearRenderTarget(true, false, Color.clear);
+                properties.SetTexture("_MainTex", part.Texture);
+                properties.SetFloat("_Threshold", owner.alphaThreshold);
+                properties.SetFloat("_StencilAlpha", part.Alpha);
+                properties.SetFloat("_Pitch", pitch);
+                properties.SetFloat("_HasRect", part.HasRect ? 1 : 0);
+                properties.SetVector("_TargetRect", part.ClipRect);
+                properties.SetVector("_Softness", part.Softness);
+                int pass = part.IsStencil ? 2 : (part.Depth > 0 ? 1 : 0);
+                command.DrawMesh(projectedMesh, Matrix4x4.identity, DepthMaterial(part.Depth), i, pass, properties);
             }
             properties.Clear();
         }
