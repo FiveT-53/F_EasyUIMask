@@ -16,18 +16,21 @@ Shader "FEasyUIMask/Precision/AlphaExtraction"
         sampler2D _MainTex;
         float _Threshold, _HasRect, _Pitch, _StencilAlpha;
         float4 _TargetRect, _Softness;
-        struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float2 canvas : TEXCOORD1; };
+        float4x4 _ToScreen, _ToCanvas;
+        float4 _Region;
+        struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
         struct v2f { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float2 canvas : TEXCOORD1; };
         v2f vert(appdata v)
         {
             v2f o;
-            // z stores the original homogeneous W for perspective-correct interpolation.
-            o.position = float4(v.vertex.xy * v.vertex.z, 0, v.vertex.z);
+            // Keep the camera's homogeneous W for perspective-correct interpolation.
+            float4 p = mul(_ToScreen, v.vertex);
+            o.position = float4((p.xy - _Region.xy * p.w) * _Region.zw - p.w, 0, p.w);
             #if UNITY_UV_STARTS_AT_TOP
             o.position.y = -o.position.y;
             #endif
             o.uv = v.uv;
-            o.canvas = v.canvas;
+            o.canvas = mul(_ToCanvas, v.vertex).xy;
             return o;
         }
         float rectAlpha(float2 pos)

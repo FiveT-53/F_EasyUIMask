@@ -9,11 +9,12 @@ public partial class FEasyUIMask
 {
     private sealed partial class PrecisionState
     {
-        // Each part keeps 16-bit local indices with its own base vertex. The combined
-        // mesh may exceed 65k vertices even when each UGUI Image is within its limit.
+        // One reusable mesh, with local indices per source. The combined mesh can
+        // exceed 65k vertices while each individual Image stays within UGUI limits.
         private struct Part
         {
             internal int BaseVertex, FirstIndex, IndexCount;
+            internal Matrix4x4 ToScreen, ToCanvas;
             internal Texture Texture;
             internal Vector2 Min, Max;
             internal Vector4 ClipRect, Softness;
@@ -23,9 +24,16 @@ public partial class FEasyUIMask
         }
 
         private readonly List<Part> parts = new List<Part>();
-        private readonly List<Vector2> projectedUVs = new List<Vector2>();
-        private readonly List<Vector2> clipPositions = new List<Vector2>();
-        private readonly List<int> triangles = new List<int>();
+        private readonly Mesh sourceMesh = new Mesh { name = "FEasyUIMask precision projected", hideFlags = HideFlags.HideAndDontSave };
+        private readonly List<Vector3> vertices = new List<Vector3>();
+        private readonly List<Vector2> uv = new List<Vector2>();
+        private readonly List<int> indices = new List<int>();
+        private readonly List<Vector3> allVertices = new List<Vector3>();
+        private readonly List<Vector2> allUVs = new List<Vector2>();
+        private readonly List<int> allIndices = new List<int>();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private int drawnVertices, drawCount;
+#endif
         private readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
 
         private bool PrepareGeometry(Rect outer, out Rect region, out int width, out int height)
@@ -33,10 +41,7 @@ public partial class FEasyUIMask
             parts.Clear();
             needsStencil = false;
             stencilParts.Clear();
-            projected.Clear();
-            projectedUVs.Clear();
-            clipPositions.Clear();
-            triangles.Clear();
+            allVertices.Clear(); allUVs.Clear(); allIndices.Clear();
             Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
             region = new Rect(0, 0, 1, 1);
             width = height = 1;
@@ -56,94 +61,77 @@ public partial class FEasyUIMask
             int limit = Mathf.Clamp(owner.maxTextureSize, 16, Mathf.Min(2048, SystemInfo.maxTextureSize));
             region = ScreenRegion(min, max, limit, out width, out height);
             if (!IsUsableOuter(region)) { Fail("Projected region exceeds the numeric range."); return false; }
-
-            projectedMesh.Clear();
-            for (int i = 0; i < projected.Count; i++)
-            {
-                Vector3 p = projected[i];
-                projected[i] = new Vector3((p.x - region.xMin) / region.width * 2 - 1,
-                    (p.y - region.yMin) / region.height * 2 - 1, p.z);
-            }
-            projectedMesh.SetVertices(projected);
-            projectedMesh.SetUVs(0, projectedUVs);
-            if (clipPositions.Count != 0)
-            {
-                while (clipPositions.Count < projected.Count) clipPositions.Add(Vector2.zero);
-                projectedMesh.SetUVs(1, clipPositions);
-            }
-            projectedMesh.subMeshCount = parts.Count;
+            sourceMesh.Clear();
+            sourceMesh.SetVertices(allVertices);
+            sourceMesh.SetUVs(0, allUVs);
+            sourceMesh.subMeshCount = parts.Count;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part part = parts[i];
-                projectedMesh.SetTriangles(triangles, part.FirstIndex, part.IndexCount, i, false, part.BaseVertex);
+                sourceMesh.SetTriangles(allIndices, part.FirstIndex, part.IndexCount, i, false, part.BaseVertex);
             }
             return true;
         }
 
         private bool ProjectImage(Image image, Camera camera, bool clip, out Part part)
         {
-            part = new Part
-            {
-                BaseVertex = projected.Count, FirstIndex = triangles.Count, Texture = image.mainTexture,
-                Min = Vector2.positiveInfinity, Max = Vector2.negativeInfinity
-            };
+            part = new Part { Texture = image.mainTexture };
             if (clip && !ResolveClip(image, ref part)) return true;
-            // CanvasRenderer owns its mesh. Read it only after the UGUI rebuild.
+
+            // CanvasRenderer meshes expose CPU data but aren't reliable DrawMesh
+            // inputs. Copy the streams we use and leave projection to the GPU.
             Mesh mesh = image.canvasRenderer.cull ? UnclippedMesh(image) : image.canvasRenderer.GetMesh();
-            positions.Clear(); uvs.Clear(); indices.Clear();
-            if (mesh != null)
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                using (copyMeshMarker.Auto())
-#endif
-                {
-                    mesh.GetVertices(positions);
-                    mesh.GetUVs(0, uvs);
-                    if (mesh.subMeshCount > 0) mesh.GetTriangles(indices, 0);
-                }
-            if (positions.Count == 0 || indices.Count == 0)
+            if (mesh == null || mesh.vertexCount == 0 || mesh.subMeshCount == 0 || mesh.GetIndexCount(0) == 0)
             {
                 if (mesh != null && IsExpectedEmptyMesh(image)) return true;
                 DeferMesh(image.name + " — target mesh is missing or has no triangles.");
                 return false;
             }
-            if (positions.Count != uvs.Count) { Fail(image.name + " — mesh UV0 is missing."); return false; }
+            if (!mesh.HasVertexAttribute(VertexAttribute.TexCoord0))
+            { Fail(image.name + " — mesh UV0 is missing."); return false; }
 
-            Matrix4x4 projection = ScreenMatrix(image.rectTransform, camera);
+            part.ToScreen = ScreenMatrix(image.rectTransform, camera);
             if (part.HasRect)
+                part.ToCanvas = image.canvas.rootCanvas.transform.worldToLocalMatrix * image.transform.localToWorldMatrix;
+
+            // Standard Images are planar. The projected AABB encloses the real
+            // mesh and only limits the processing region, never the shape itself.
+            Bounds local = mesh.bounds;
+            Rect bounds;
+            if (!ProjectBounds(image.rectTransform, camera, part.ToScreen,
+                Rect.MinMaxRect(local.min.x, local.min.y, local.max.x, local.max.y), out bounds))
             {
-                Matrix4x4 toCanvas = image.canvas.rootCanvas.transform.worldToLocalMatrix * image.transform.localToWorldMatrix;
-                while (clipPositions.Count < projected.Count) clipPositions.Add(Vector2.zero);
-                for (int i = 0; i < positions.Count; i++)
-                    clipPositions.Add(toCanvas.MultiplyPoint3x4(positions[i]));
+                if (IsExpectedEmptyMesh(image)) return true;
+                Fail(image.name + " — target mesh bounds are invalid.");
+                return false;
             }
-            for (int i = 0; i < positions.Count; i++)
-            {
-                Vector3 p = positions[i];
-                Vector4 h = projection * new Vector4(p.x, p.y, p.z, 1);
-                if (!IsFinite(h.w) || h.w <= 0 || !IsFinite(h.x) || !IsFinite(h.y)
-                    || !IsFinite(uvs[i].x) || !IsFinite(uvs[i].y)
-                    || (camera != null && !WithinClipDepth(camera.WorldToScreenPoint(image.transform.TransformPoint(p)).z, camera)))
-                { Fail(image.name + " — target mesh crosses the clip range or has invalid UVs."); return false; }
-                Vector2 screen = new Vector2(h.x / h.w, h.y / h.w);
-                if (!IsFinite(screen.x) || !IsFinite(screen.y)) { Fail("Projected mesh exceeds the numeric range."); return false; }
-                part.Min = Vector2.Min(part.Min, screen);
-                part.Max = Vector2.Max(part.Max, screen);
-                projected.Add(new Vector3(screen.x, screen.y, h.w));
-            }
-            projectedUVs.AddRange(uvs);
-            triangles.AddRange(indices);
+            part.Min = bounds.min;
+            part.Max = bounds.max;
+            mesh.GetVertices(vertices); mesh.GetUVs(0, uv); mesh.GetTriangles(indices, 0);
+            part.BaseVertex = allVertices.Count;
+            part.FirstIndex = allIndices.Count;
             part.IndexCount = indices.Count;
+            allVertices.AddRange(vertices);
+            allUVs.AddRange(uv);
+            allIndices.AddRange(indices);
             return true;
         }
 
-        private void DrawSources(CommandBuffer command, float pitch)
+        private void DrawSources(CommandBuffer command, Rect region, float pitch)
         {
+            properties.SetVector("_Region", new Vector4(region.xMin, region.yMin, 2 / region.width, 2 / region.height));
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            drawnVertices = allVertices.Count;
+            drawCount = parts.Count;
+#endif
             for (int i = 0; i < parts.Count; i++)
             {
                 Part part = parts[i];
                 if (part.IsStencil && part.Depth == 0)
                     command.ClearRenderTarget(true, false, Color.clear);
                 properties.SetTexture("_MainTex", part.Texture);
+                properties.SetMatrix("_ToScreen", part.ToScreen);
+                properties.SetMatrix("_ToCanvas", part.ToCanvas);
                 properties.SetFloat("_Threshold", owner.alphaThreshold);
                 properties.SetFloat("_StencilAlpha", part.Alpha);
                 properties.SetFloat("_Pitch", pitch);
@@ -151,7 +139,7 @@ public partial class FEasyUIMask
                 properties.SetVector("_TargetRect", part.ClipRect);
                 properties.SetVector("_Softness", part.Softness);
                 int pass = part.IsStencil ? 2 : (part.Depth > 0 ? 1 : 0);
-                command.DrawMesh(projectedMesh, Matrix4x4.identity, DepthMaterial(part.Depth), i, pass, properties);
+                command.DrawMesh(sourceMesh, Matrix4x4.identity, DepthMaterial(part.Depth), i, pass, properties);
             }
             properties.Clear();
         }

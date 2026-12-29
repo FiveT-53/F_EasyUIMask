@@ -42,7 +42,8 @@ public partial class FEasyUIMask
         private readonly HashSet<Transform> excluded = new HashSet<Transform>();
         private readonly Stack<Transform> traversal = new Stack<Transform>();
         private readonly List<string> report = new List<string>();
-        private readonly Dictionary<Image, InputState> beforeLayout = new Dictionary<Image, InputState>();
+        private Dictionary<Image, InputState> beforeLayout = new Dictionary<Image, InputState>();
+        private Dictionary<Image, InputState> previousLayout = new Dictionary<Image, InputState>();
         private bool listMode;
 
         internal IReadOnlyList<string> Report { get { return report; } }
@@ -256,7 +257,9 @@ public partial class FEasyUIMask
                 Image image = i < sources.Count ? sources[i].Image : stencils[i - sources.Count];
                 if (beforeLayout.ContainsKey(image)) continue;
                 InputState state = InputState.Capture(owner, image);
-                if (image.isActiveAndEnabled && (listMode || owner.applyTargetClipping || !hasInput || retry || state.NeedsGeometryRebuild(input)))
+                InputState previous;
+                if (image.isActiveAndEnabled && (retry || !previousLayout.TryGetValue(image, out previous)
+                    || state.NeedsGeometryRebuild(previous)))
                     image.SetVerticesDirty();
                 beforeLayout[image] = state;
             }
@@ -282,6 +285,10 @@ public partial class FEasyUIMask
                     return false;
                 }
             }
+            Dictionary<Image, InputState> old = previousLayout;
+            previousLayout = beforeLayout;
+            beforeLayout = old;
+            beforeLayout.Clear();
             return true;
         }
     }

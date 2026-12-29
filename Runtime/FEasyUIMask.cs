@@ -414,8 +414,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private static readonly UnityEngine.Profiling.CustomSampler extractionSampler =
             UnityEngine.Profiling.CustomSampler.Create("FEasyUIMask.Precision.ExtractionGPU", true);
-        private static readonly Unity.Profiling.ProfilerMarker copyMeshMarker =
-            new Unity.Profiling.ProfilerMarker("FEasyUIMask.Precision.CopyMesh");
+        private static readonly Unity.Profiling.ProfilerMarker geometryMarker =
+            new Unity.Profiling.ProfilerMarker("FEasyUIMask.Precision.PrepareGeometry");
 #endif
         private sealed class Snapshot
         {
@@ -439,11 +439,6 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         }
 
         private readonly FEasyUIMask owner;
-        private readonly Mesh projectedMesh;
-        private readonly List<Vector3> positions = new List<Vector3>();
-        private readonly List<Vector2> uvs = new List<Vector2>();
-        private readonly List<int> indices = new List<int>();
-        private readonly List<Vector3> projected = new List<Vector3>();
         private readonly List<Component> components = new List<Component>();
         private readonly Vector3[] corners = new Vector3[4];
         private Image observed;
@@ -483,7 +478,6 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         internal PrecisionState(FEasyUIMask owner)
         {
             this.owner = owner;
-            projectedMesh = new Mesh { name = "FEasyUIMask precision projected", hideFlags = HideFlags.HideAndDontSave };
             UnityEngine.U2D.SpriteAtlasManager.atlasRegistered += OnAtlasRegistered;
             Application.quitting += Shutdown;
 #if UNITY_EDITOR
@@ -575,7 +569,12 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 { Fail("Mask crosses the camera clip range or is degenerate."); return; }
                 Rect region;
                 int width, height;
-                if (!PrepareGeometry(outerScreen, out region, out width, out height)) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                using (geometryMarker.Auto())
+#endif
+                {
+                    if (!PrepareGeometry(outerScreen, out region, out width, out height)) return;
+                }
                 Snapshot slot = spare ?? new Snapshot(); spare = null;
                 building = slot;
                 pending = slot;
@@ -609,7 +608,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 #endif
                     command.SetRenderTarget(slot.Texture);
                     command.ClearRenderTarget(false, true, Color.clear);
-                    DrawSources(command, region.width / width);
+                    DrawSources(command, region, region.width / width);
                     ApplyEdges(command, slot.Texture, region.width / width);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     command.EndSample(extractionSampler);
@@ -649,6 +648,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             }
             finally
             {
+                parts.Clear();
+                stencilParts.Clear();
                 refreshing = false;
             }
         }
@@ -837,7 +838,11 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
 
         private bool ProjectRect(RectTransform rect, Camera camera, Matrix4x4 projection, out Rect result)
         {
-            Rect r = rect.rect;
+            return ProjectBounds(rect, camera, projection, rect.rect, out result);
+        }
+
+        private bool ProjectBounds(RectTransform rect, Camera camera, Matrix4x4 projection, Rect r, out Rect result)
+        {
             corners[0] = new Vector3(r.xMin, r.yMin); corners[1] = new Vector3(r.xMin, r.yMax);
             corners[2] = new Vector3(r.xMax, r.yMax); corners[3] = new Vector3(r.xMax, r.yMin);
             Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
@@ -890,7 +895,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         {
             if (resourcesReleased) return;
             resourcesReleased = true;
-            if (projectedMesh != null) DestroyOwned(projectedMesh);
+            if (sourceMesh != null) DestroyOwned(sourceMesh);
             ReleaseClipResources();
             if (extraction != null) { DestroyOwned(extraction); extraction = null; }
             UnregisterReload();
