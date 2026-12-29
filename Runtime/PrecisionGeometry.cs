@@ -40,11 +40,19 @@ public partial class FEasyUIMask
             Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
             region = new Rect(0, 0, 1, 1);
             width = height = 1;
+            // Constrain only the final overlay to the host. Erosion must see the
+            // real continuation of a shape, and dilation may enter from outside.
+            float visualPadding = HasDecoration ? Mathf.Max(owner.strokeWidth, owner.feather) * 0.5f + 1 : 0;
+            float sampling = Mathf.Abs(owner.margin) + visualPadding;
+            outer = Rect.MinMaxRect(outer.xMin - sampling, outer.yMin - sampling, outer.xMax + sampling, outer.yMax + sampling);
             for (int i = 0; i < sources.Count; i++)
             {
                 if (!AppendSource(sources[i], outer, ref min, ref max)) return false;
             }
             if (parts.Count == 0) return true;
+            Vector2 padding = Vector2.one * (Mathf.Max(0, owner.margin) + visualPadding);
+            min -= padding;
+            max += padding;
             int limit = Mathf.Clamp(owner.maxTextureSize, 16, Mathf.Min(2048, SystemInfo.maxTextureSize));
             region = ScreenRegion(min, max, limit, out width, out height);
             if (!IsUsableOuter(region)) { Fail("Projected region exceeds the numeric range."); return false; }
@@ -146,6 +154,35 @@ public partial class FEasyUIMask
                 command.DrawMesh(projectedMesh, Matrix4x4.identity, DepthMaterial(part.Depth), i, pass, properties);
             }
             properties.Clear();
+        }
+
+        private static readonly int EdgeBuffer = Shader.PropertyToID("_FEasyUIMaskRowDistance");
+        private bool HasDecoration { get { return owner.strokeWidth > 0 || owner.feather > 0; } }
+
+        private void ApplyEdges(CommandBuffer command, RenderTexture target, float pitch)
+        {
+            if (parts.Count == 0 || (owner.margin == 0 && !HasDecoration)) return;
+            float distance = Mathf.Max(Mathf.Abs(owner.margin), Mathf.Max(owner.strokeWidth, owner.feather) * 0.5f);
+            extraction.SetFloat("_SearchRadius", Mathf.Ceil(distance / pitch) + 1);
+            extraction.SetFloat("_Pitch", pitch);
+            extraction.SetFloat("_Margin", owner.margin);
+            extraction.SetFloat("_StrokeWidth", owner.strokeWidth);
+            extraction.SetFloat("_Feather", owner.feather);
+            command.GetTemporaryRT(EdgeBuffer, target.width, target.height, 0, FilterMode.Point,
+                RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            if (owner.margin != 0)
+            {
+                command.Blit(target, EdgeBuffer, extraction, 3);
+                command.Blit(EdgeBuffer, target, extraction, 4);
+            }
+            if (HasDecoration)
+            {
+                // Recompute distance on the adjusted shape. Closed gaps and
+                // vanished features must not leave a stroke or feather behind.
+                command.Blit(target, EdgeBuffer, extraction, 3);
+                command.Blit(EdgeBuffer, target, extraction, 5);
+            }
+            command.ReleaseTemporaryRT(EdgeBuffer);
         }
     }
 }

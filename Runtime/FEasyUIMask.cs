@@ -18,6 +18,10 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
     public bool invertMask;
     [Range(0.001f, 1)] public float alphaThreshold = 0.5f;
     [Range(16, 2048)] public int maxTextureSize = 2048;
+    [Range(-128, 128)] public float margin;
+    [Range(0, 128)] public float strokeWidth;
+    public Color strokeColor = Color.white;
+    [Range(0, 128)] public float feather;
     [SerializeField, HideInInspector] private Material extractionTemplate;
     [SerializeField, HideInInspector] private Material coverageTemplate;
 
@@ -591,6 +595,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 if (slot.Coverage == null) slot.Coverage = new Material(owner.coverageTemplate) { hideFlags = HideFlags.HideAndDontSave };
                 slot.Coverage.shader = owner.coverageTemplate.shader;
                 slot.Coverage.CopyPropertiesFromMaterial(owner.coverageTemplate);
+                slot.Coverage.SetFloat("_Decorated", HasDecoration ? 1 : 0);
+                slot.Coverage.SetColor("_StrokeColor", owner.strokeColor);
                 if (extraction == null) extraction = new Material(owner.extractionTemplate) { hideFlags = HideFlags.HideAndDontSave };
                 extraction.shader = owner.extractionTemplate.shader;
                 extraction.CopyPropertiesFromMaterial(owner.extractionTemplate);
@@ -604,6 +610,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                     command.SetRenderTarget(slot.Texture);
                     command.ClearRenderTarget(false, true, Color.clear);
                     DrawSources(command, region.width / width);
+                    ApplyEdges(command, slot.Texture, region.width / width);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     command.EndSample(extractionSampler);
 #endif
@@ -702,6 +709,12 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 failure = "Use the package precision extraction and coverage materials.";
             else if (!IsFinite(owner.alphaThreshold) || owner.alphaThreshold < 0.001f || owner.alphaThreshold > 1)
                 failure = "Alpha threshold must be in [0.001, 1].";
+            else if (!(owner.margin >= -128 && owner.margin <= 128 && owner.strokeWidth >= 0 && owner.strokeWidth <= 128
+                && owner.feather >= 0 && owner.feather <= 128))
+                failure = "Use a margin from -128 to 128 and stroke/feather widths from 0 to 128 screen pixels.";
+            else if (owner.strokeWidth > 0 && (!IsFinite(owner.strokeColor.r) || !IsFinite(owner.strokeColor.g)
+                || !IsFinite(owner.strokeColor.b) || !IsFinite(owner.strokeColor.a)))
+                failure = "Use a finite stroke color.";
             else if (!HasInvertibleTransform(owner.rectTransform) || !IsUsableOuter(owner.rectTransform.rect))
                 failure = "mask outer rectangle is invalid.";
             if (failure != null) return false;

@@ -51,6 +51,60 @@ Shader "FEasyUIMask/Precision/AlphaExtraction"
             clip(tex2D(_MainTex, i.uv).a * _StencilAlpha * rectAlpha(i.canvas) - 0.001);
             return 0;
         }
+
+        // Exact nearest opposite texel within the requested radius. The horizontal
+        // offset fits in one byte (128 px maximum, pitch >= 1); 255 means absent.
+        float4 _MainTex_TexelSize;
+        float _SearchRadius, _Margin, _StrokeWidth, _Feather;
+        float2 readRow(float2 uv)
+        {
+            return tex2Dlod(_MainTex, float4(saturate(uv), 0, 0)).rg;
+        }
+        float4 rowDistance(v2f_img i) : SV_Target
+        {
+            float shape = readRow(i.uv).r;
+            float distanceX = 255;
+            [loop] for (int x = 1; x <= (int)_SearchRadius; x++)
+            {
+                float2 offset = float2(_MainTex_TexelSize.x * x, 0);
+                if (shape != readRow(i.uv + offset).r || shape != readRow(i.uv - offset).r)
+                {
+                    distanceX = x;
+                    break;
+                }
+            }
+            return float4(shape, distanceX / 255.0, 0, 1);
+        }
+        float columnDistance(float2 uv, out float shape)
+        {
+            float2 center = readRow(uv);
+            shape = center.r;
+            float best = round(center.g * 255);
+            best *= best;
+            [loop] for (int y = 1; y <= (int)_SearchRadius && y * y < best; y++)
+            {
+                float2 offset = float2(0, _MainTex_TexelSize.y * y);
+                float2 a = readRow(uv + offset);
+                float2 b = readRow(uv - offset);
+                float dx = (a.r != shape || b.r != shape) ? 0 : round(min(a.g, b.g) * 255);
+                best = min(best, dx * dx + y * y);
+            }
+            return (sqrt(best) - 0.5) * _Pitch * (2 * shape - 1);
+        }
+        float4 marginFrag(v2f_img i) : SV_Target
+        {
+            float shape;
+            float d = columnDistance(i.uv, shape);
+            return float4(step(0, d + _Margin), 0, 0, 1);
+        }
+        float4 decorateFrag(v2f_img i) : SV_Target
+        {
+            float shape;
+            float d = columnDistance(i.uv, shape);
+            float opacity = _Feather > 0 ? saturate(0.5 + d / _Feather) : shape;
+            float stroke = _StrokeWidth > 0 ? saturate(0.5 + (0.5 * _StrokeWidth - abs(d)) / _Pitch) : 0;
+            return float4(shape, opacity, stroke, 1);
+        }
         ENDCG
 
         Pass
@@ -78,6 +132,33 @@ Shader "FEasyUIMask/Precision/AlphaExtraction"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment stencilFrag
+            ENDCG
+        }
+        Pass
+        {
+            Name "RowDistance"
+            CGPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert_img
+            #pragma fragment rowDistance
+            ENDCG
+        }
+        Pass
+        {
+            Name "AdjustMargin"
+            CGPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert_img
+            #pragma fragment marginFrag
+            ENDCG
+        }
+        Pass
+        {
+            Name "Decorate"
+            CGPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert_img
+            #pragma fragment decorateFrag
             ENDCG
         }
     }

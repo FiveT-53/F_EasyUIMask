@@ -13,6 +13,8 @@ Shader "FEasyUIMask/Precision/Coverage"
         _ColorMask ("Color Mask", Float) = 15
         [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use Alpha Clip", Float) = 0
         _Invert ("Inverse", Float) = 0
+        _Decorated ("Edge Effects", Float) = 0
+        _StrokeColor ("Stroke Color", Color) = (1,1,1,1)
     }
     SubShader
     {
@@ -48,7 +50,8 @@ Shader "FEasyUIMask/Precision/Coverage"
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             sampler2D _MaskTex;
-            fixed4 _Color;
+            fixed4 _Color, _StrokeColor;
+            float _Decorated;
             float4 _ClipRect;
             float _Invert, _UIMaskSoftnessX, _UIMaskSoftnessY;
             v2f vert(appdata v)
@@ -69,9 +72,14 @@ Shader "FEasyUIMask/Precision/Coverage"
             {
                 float2 uv = i.screenH.xy / i.screenH.z;
                 float inRange = step(0, uv.x) * step(0, uv.y) * (1 - step(1, uv.x)) * (1 - step(1, uv.y));
-                float shape = step(0.5, tex2D(_MaskTex, uv).r) * inRange;
+                float3 data = tex2D(_MaskTex, uv).rgb * inRange;
+                float shape = lerp(step(0.5, data.r), data.g, _Decorated);
+                float body = lerp(shape, 1 - shape, _Invert);
                 fixed4 color = i.color;
-                color.a *= lerp(shape, 1 - shape, _Invert);
+                float stroke = data.b * _StrokeColor.a;
+                float opacity = lerp(body, 1, stroke);
+                color.rgb = lerp(color.rgb, _StrokeColor.rgb, stroke / max(opacity, 0.0001));
+                color.a *= opacity;
                 #ifdef UNITY_UI_CLIP_RECT
                 half2 m = saturate((_ClipRect.zw - _ClipRect.xy - abs(i.mask.xy)) * i.mask.zw);
                 color.a *= m.x * m.y;

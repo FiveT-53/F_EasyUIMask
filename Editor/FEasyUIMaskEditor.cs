@@ -8,7 +8,7 @@ using UnityEngine.UI;
 [CustomEditor(typeof(FEasyUIMask))]
 public class FEasyUIMaskEditor : Editor
 {
-    private bool showGraphic, showQuality, showResources, showSources;
+    private bool showGraphic, showQuality, showResources, showSources, showEdges;
     internal FEasyUIMask Mask { get { return target as FEasyUIMask; } }
     private void OnEnable() { FEasyUIMaskPreviewQueue.Register(this); }
     private void OnDisable() { FEasyUIMaskPreviewQueue.Unregister(this); }
@@ -54,6 +54,16 @@ public class FEasyUIMaskEditor : Editor
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("realTimeUpdate"));
         }
 
+        showEdges = EditorGUILayout.Foldout(showEdges, "Edges (screen pixels)", true);
+        if (showEdges)
+        {
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("margin"));
+            SerializedProperty stroke = serializedObject.FindProperty("strokeWidth");
+            EditorGUILayout.PropertyField(stroke);
+            if (stroke.floatValue > 0) EditorGUILayout.PropertyField(serializedObject.FindProperty("strokeColor"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("feather"));
+            EditorGUILayout.HelpBox("Margin expands or contracts the merged shape and hit area. Stroke and feather affect only the appearance.", MessageType.Info);
+        }
         showQuality = EditorGUILayout.Foldout(showQuality, "Quality", true);
         if (showQuality)
         {
@@ -66,7 +76,7 @@ public class FEasyUIMaskEditor : Editor
         if (showGraphic)
             DrawPropertiesExcluding(serializedObject, "m_Script", "m_Material", "m_Color", "m_RaycastTarget", "targetUI",
                 "useTargetList", "targets", "applyTargetClipping", "realTimeUpdate", "invertMask", "alphaThreshold", "maxTextureSize",
-                "extractionTemplate", "coverageTemplate");
+                "extractionTemplate", "coverageTemplate", "margin", "strokeWidth", "strokeColor", "feather");
 
         if (mask.IsReady)
         {
