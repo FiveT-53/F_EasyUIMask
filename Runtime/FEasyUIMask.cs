@@ -591,6 +591,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 {
                     if (!PrepareGeometry(outerScreen, out region, out width, out height)) return;
                 }
+                RememberBindings();
                 Snapshot slot = spare ?? new Snapshot(); spare = null;
                 building = slot;
                 pending = slot;
@@ -607,6 +608,9 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                         antiAliasing = 1, useMipMap = false, hideFlags = HideFlags.HideAndDontSave };
                     if (!slot.Texture.Create()) { Fail("RGBA32 RenderTexture creation failed.", true); pending = null; slot.Dispose(); return; }
                 }
+                if (needsStencil && slot.Texture.depthStencilFormat != UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt
+                    && slot.Texture.depthStencilFormat != UnityEngine.Experimental.Rendering.GraphicsFormat.D32_SFloat_S8_UInt)
+                    throw new NotSupportedException("Target Mask clipping requires an 8-bit stencil buffer. Disable target clipping on this device.");
                 if (slot.Coverage == null) slot.Coverage = new Material(owner.coverageTemplate) { hideFlags = HideFlags.HideAndDontSave };
                 slot.Coverage.shader = owner.coverageTemplate.shader;
                 slot.Coverage.CopyPropertiesFromMaterial(owner.coverageTemplate);
@@ -722,7 +726,8 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
                 || !owner.extractionTemplate.shader.isSupported || !owner.coverageTemplate.shader.isSupported)
                 failure = "supported extraction and coverage material assets are required.";
             else if (owner.extractionTemplate.shader.name != "FEasyUIMask/Precision/AlphaExtraction"
-                || owner.coverageTemplate.shader.name != "FEasyUIMask/Precision/Coverage")
+                || owner.coverageTemplate.shader.name != "FEasyUIMask/Precision/Coverage"
+                || owner.extractionTemplate.passCount < 6 || owner.coverageTemplate.passCount < 1)
                 failure = "Use the package precision extraction and coverage materials.";
             else if (!IsFinite(owner.alphaThreshold) || owner.alphaThreshold < 0.001f || owner.alphaThreshold > 1)
                 failure = "Alpha threshold must be in [0.001, 1].";
@@ -743,12 +748,24 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             if (pending == slot) pending = null;
             if (!disposed && owner != null) CheckHost();
             if (disposed || owner == null || requestEpoch != epoch || !owner.isActiveAndEnabled
-                || slot.Revision != owner.RequestedRevision || !SourcesStillBound())
+                || slot.Revision != owner.RequestedRevision)
             {
                 slot.Dispose();
                 if (disposed) ReleaseExtractionResources();
                 // Explicit/structural requests raised while this slot was in flight
                 // remain queued. A field assignment with real-time off is not a request.
+                return;
+            }
+            string bindingFailure = BindingFailure();
+            if (bindingFailure != null)
+            {
+                slot.Dispose();
+                if (owner.realTimeUpdate && !owner.useTargetList && !owner.applyTargetClipping)
+                {
+                    Revoke();
+                    owner.RequestRefresh(true);
+                }
+                else Fail(bindingFailure + " Check the target references and refresh the mask.");
                 return;
             }
             if (request.hasError || slot.Texture == null || !slot.Texture.IsCreated())
@@ -794,6 +811,7 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
         private void Fail(string failure, bool retry = false)
         {
             Revoke();
+            if (spare != null) { spare.Dispose(); spare = null; }
             input = InputState.Capture(owner, observed); hasInput = true; verticesDirty = false;
             NeedsMeshRetry = false;
             retryRequested = retry; retryAfter = Time.realtimeSinceStartup + 0.25f;

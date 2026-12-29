@@ -41,6 +41,7 @@ public partial class FEasyUIMask
         private readonly HashSet<Image> selectedClipped = new HashSet<Image>();
         private readonly HashSet<Transform> excluded = new HashSet<Transform>();
         private readonly Stack<Transform> traversal = new Stack<Transform>();
+        private readonly List<RectTransform> submittedRoots = new List<RectTransform>();
         private readonly List<string> report = new List<string>();
         private Dictionary<Image, InputState> beforeLayout = new Dictionary<Image, InputState>();
         private Dictionary<Image, InputState> previousLayout = new Dictionary<Image, InputState>();
@@ -60,7 +61,8 @@ public partial class FEasyUIMask
             {
                 if (observed == null)
                 {
-                    failure = "Bind a standard Image with a Sprite to Target UI.";
+                    failure = (owner.targetUI == null ? "" : owner.targetUI.name + " — ")
+                        + "Bind a standard Image with a Sprite to Target UI.";
                     return false;
                 }
                 collected.Add(new Source { Image = observed, Clip = owner.applyTargetClipping });
@@ -240,13 +242,31 @@ public partial class FEasyUIMask
             return false;
         }
 
-        private bool SourcesStillBound()
+        private void RememberBindings()
         {
-            if (owner.useTargetList != listMode) return false;
-            if (!listMode) return observed != null && owner.targetUI == observed.rectTransform;
+            // Only one slot can be in flight. Keep the required roots separately
+            // from the expanded Images (a valid container may have no Images).
+            submittedRoots.Clear();
+            if (!listMode) return;
+            for (int i = 0; i < owner.targets.Count; i++) submittedRoots.Add(owner.targets[i].target);
+        }
+
+        private string BindingFailure()
+        {
+            if (owner.useTargetList != listMode) return "Source mode changed during preparation.";
+            if (!listMode)
+                return observed != null && owner.targetUI == observed.rectTransform ? null : "Target UI changed during preparation.";
+            if (owner.targets == null || owner.targets.Count != submittedRoots.Count)
+                return "Target list changed during preparation.";
+            for (int i = 0; i < submittedRoots.Count; i++)
+            {
+                MaskSource entry = owner.targets[i];
+                if (entry == null || entry.target == null || entry.target != submittedRoots[i])
+                    return "Source " + (i + 1) + " changed or was removed during preparation.";
+            }
             for (int i = 0; i < sources.Count; i++)
-                if (sources[i].Image == null) return false;
-            return true;
+                if (sources[i].Image == null) return "A collected Image disappeared during preparation.";
+            return null;
         }
 
         private bool RebuildSources(bool retry)
