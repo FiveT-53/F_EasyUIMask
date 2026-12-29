@@ -35,7 +35,7 @@ Shader "FEasyUIMask/Precision/Coverage"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 2.0
+            #pragma target 3.0
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
@@ -50,6 +50,7 @@ Shader "FEasyUIMask/Precision/Coverage"
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             sampler2D _MaskTex;
+            float4 _MaskTex_TexelSize;
             fixed4 _Color, _StrokeColor;
             float _Decorated;
             float4 _ClipRect;
@@ -72,7 +73,22 @@ Shader "FEasyUIMask/Precision/Coverage"
             {
                 float2 uv = i.screenH.xy / i.screenH.z;
                 float inRange = step(0, uv.x) * step(0, uv.y) * (1 - step(1, uv.x)) * (1 - step(1, uv.y));
-                float3 data = tex2D(_MaskTex, uv).rgb * inRange;
+                float3 data = tex2D(_MaskTex, uv).rgb;
+                // At exact texel boundaries include all adjacent closed cells.
+                // Use explicit LOD for the uncommon branch (mask has no mipmaps).
+                float2 p = uv * _MaskTex_TexelSize.zw;
+                float2 lo = floor(p - 0.0005), hi = floor(p + 0.0005);
+                UNITY_BRANCH
+                if (any(lo != hi))
+                {
+                    float2 invSize = abs(_MaskTex_TexelSize.xy);
+                    lo = (lo + 0.5) * invSize;
+                    hi = (hi + 0.5) * invSize;
+                    data = max(tex2Dlod(_MaskTex, float4(lo, 0, 0)).rgb, tex2Dlod(_MaskTex, float4(hi, 0, 0)).rgb);
+                    data = max(data, tex2Dlod(_MaskTex, float4(lo.x, hi.y, 0, 0)).rgb);
+                    data = max(data, tex2Dlod(_MaskTex, float4(hi.x, lo.y, 0, 0)).rgb);
+                }
+                data *= inRange;
                 float shape = lerp(step(0.5, data.r), data.g, _Decorated);
                 float body = lerp(shape, 1 - shape, _Invert);
                 fixed4 color = i.color;

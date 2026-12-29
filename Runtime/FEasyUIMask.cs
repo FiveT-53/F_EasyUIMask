@@ -796,8 +796,18 @@ public partial class FEasyUIMask : MaskableGraphic, ICanvasRaycastFilter
             bool shape = false;
             if (u >= 0 && u < 1 && v >= 0 && v < 1)
             {
-                int x = Mathf.FloorToInt(u * active.Texture.width), y = Mathf.FloorToInt(v * active.Texture.height);
-                shape = active.Pixels[(y * active.Texture.width + x) * 4] >= 128;
+                // The shape is a union of closed texels. Resolve shared edges and
+                // corners in favour of the shape, matching PrecisionCoverage.
+                const float tolerance = 0.0005f;
+                int width = active.Texture.width, height = active.Texture.height;
+                float x = u * width, y = v * height;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(x - tolerance));
+                int x1 = Mathf.Min(width - 1, Mathf.FloorToInt(x + tolerance));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(y - tolerance));
+                int y1 = Mathf.Min(height - 1, Mathf.FloorToInt(y + tolerance));
+                for (int row = y0; !shape && row <= y1; row++)
+                    for (int col = x0; !shape && col <= x1; col++)
+                        shape = active.Pixels[(row * width + col) * 4] >= 128;
             }
             return active.Invert ? !shape : shape;
         }
